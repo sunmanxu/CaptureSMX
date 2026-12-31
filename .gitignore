@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+*.user
+*.suo
+.vs/
+tests/probe*.mp4
+tests/probe-frame.png
+tests/*.png
+tests/*.log

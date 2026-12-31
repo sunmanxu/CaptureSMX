@@ -1,0 +1,535 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using CaptureSMX.Recording;
+using CaptureSMX.Services;
+using CaptureSMX.UI;
+using Rectangle = System.Drawing.Rectangle;
+
+namespace CaptureSMX
+{
+    public partial class App : Application
+    {
+        const string Version = "0.1.0";
+        Logger _log;
+        SettingsService _settings;
+        SingleInstance _single;
+        TrayService _tray;
+        HotkeyManager _hotkeys;
+        ScreenshotService _screenshots;
+        RecordingManager _recording;
+        SettingsWindow _settingsWindow;
+        CapturePreviewWindow _previewWindow;
+        bool _captureUiBusy;
+        bool _exiting;
+        string _startupHotkeyError;
+
+        protected override void OnStartup(StartupEventArgs e)
+        {
+            base.OnStartup(e);
+            DispatcherUnhandledException += (s, args) =>
+            {
+                _log?.Error("未处理的 UI 线程异常", args.Exception);
+                args.Handled = true;
+                try { _tray?.ShowTip("发生错误：" + args.Exception.Message, System.Windows.Forms.ToolTipIcon.Error); } catch { }
+            };
+            AppDomain.CurrentDomain.UnhandledException += (s, args) =>
+            {
+                if (args.ExceptionObject is Exception ex) _log?.Error("未处理的进程异常", ex);
+            };
+            TaskScheduler.UnobservedTaskException += (s, args) =>
+            {
+                _log?.Error("未观察的后台任务异常", args.Exception);
+                args.SetObserved();
+            };
+
+            string[] args = e.Args ?? Array.Empty<string>();
+            _single = new SingleInstance();
+            if (!_single.IsFirstInstance)
+            {
+                string forwarded = args.Length > 0 ? string.Join(" ", args) : "--show";
+                _single.SendToExisting(forwarded);
+                Shutdown(0);
+                return;
+            }
+
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string configDir = Path.Combine(local, "CaptureSMX");
+            _log = new Logger(Path.Combine(configDir, "logs"));
+            try
+            {
+                _settings = new SettingsService(configDir, _log);
+                _screenshots = new ScreenshotService(_log);
+                _hotkeys = new HotkeyManager(_log);
+                _hotkeys.Pressed += OnHotkeyPressed;
+                var hotkeyErrors = _hotkeys.RegisterAll(_settings.Current);
+                if (hotkeyErrors.Count > 0)
+                {
+                    _startupHotkeyError = string.Join(" ", hotkeyErrors);
+                    _log.Warn("Hotkey registration errors at startup: " + _startupHotkeyError);
+                }
+                StartupService.SetEnabled(_settings.Current.AutoStart, _log);
+                _recording = new RecordingManager(_log, Dispatcher, OnRecordingSaved, OnRecordingFailed);
+                _tray = new TrayService(OnTrayCommand, () => _recording.IsRecording, () => _settings.Current.AutoStart, MonitorService.Enumerate, _log);
+                _single.CommandReceived += cmd => Dispatcher.BeginInvoke(new Action(async () => await HandleCommandLine(cmd)));
+                _single.StartServer();
+                _log.Info($"CaptureSMX {Version} started; config={_settings.ConfigPath}; exe={Environment.ProcessPath}");
+                if (!string.IsNullOrEmpty(_startupHotkeyError))
+                    _tray.ShowTip("部分快捷键注册失败：" + _startupHotkeyError, System.Windows.Forms.ToolTipIcon.Warning);
+                if (args.Length > 0)
+                    Dispatcher.BeginInvoke(new Action(async () => await HandleCommandLine(string.Join(" ", args))), DispatcherPriority.ApplicationIdle);
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("CaptureSMX 启动失败", ex);
+                MessageBox.Show("CaptureSMX 启动失败：" + ex.Message + "\n日志：" + _log?.CurrentLogPath, "CaptureSMX", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+            }
+        }
+
+        void OnHotkeyPressed(HotkeyAction action)
+        {
+            if (action == HotkeyAction.Screenshot)
+            {
+                _ = RunScreenshotRegionAsync();
+            }
+            else
+            {
+                if (_recording != null && _recording.IsRecording) _ = _recording.StopAsync();
+                else _ = RunRecordRegionAsync();
+            }
+        }
+
+        void OnTrayCommand(string command)
+        {
+            if (_exiting) return;
+            _ = HandleCommandLine(command);
+        }
+
+        async Task HandleCommandLine(string commandLine)
+        {
+            if (string.IsNullOrWhiteSpace(commandLine)) commandLine = "--show";
+            string cmd = commandLine.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
+            try
+            {
+                switch (cmd)
+                {
+                    case "--screenshot":
+                    case "screenshot":
+                        await RunScreenshotRegionAsync();
+                        break;
+                    case "--screenshot-full":
+                    case "screenshot-full":
+                        await RunScreenshotFullAsync();
+                        break;
+                    case "--record":
+                    case "record":
+                        await RunRecordRegionAsync();
+                        break;
+                    case "--record-full":
+                    case "record-full":
+                        await RunRecordFullAsync();
+                        break;
+                    case "--stop":
+                    case "stop":
+                        await StopRecordingFromCommandAsync();
+                        break;
+                    case "--settings":
+                    case "settings":
+                        ShowSettings();
+                        break;
+                    case "--toggle-autostart":
+                    case "toggle-autostart":
+                        ToggleAutoStart();
+                        break;
+                    case "--exit":
+                    case "exit":
+                        await ExitAsync();
+                        break;
+                    case "--show":
+                    case "show":
+                        _tray?.ShowTip("CaptureSMX 正在运行。右键托盘图标可截图、录屏或打开设置。");
+                        break;
+                    default:
+                        if (cmd.StartsWith("record-monitor:"))
+                        {
+                            if (int.TryParse(cmd.Substring("record-monitor:".Length), out int idx)) await RunRecordMonitorAsync(idx);
+                        }
+                        else
+                        {
+                            _log?.Warn("Unknown command: " + commandLine);
+                        }
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("处理命令失败: " + commandLine, ex);
+                _tray?.ShowTip("操作失败：" + ex.Message, System.Windows.Forms.ToolTipIcon.Error);
+            }
+        }
+
+        // ------------------------------------------------------------ screenshots
+
+        async Task RunScreenshotRegionAsync()
+        {
+            await RunCaptureOverlayAsync(CaptureOverlayMode.Screenshot);
+        }
+
+        async Task RunRecordRegionAsync()
+        {
+            await RunCaptureOverlayAsync(CaptureOverlayMode.RecordRegion);
+        }
+
+        /// <summary>
+        /// Unified capture overlay: after selecting a region, the same bottom toolbar offers
+        /// screenshot confirmation, recording start, and annotation tools regardless of which
+        /// hotkey/tray/CLI entry opened it.
+        /// </summary>
+        async Task RunCaptureOverlayAsync(CaptureOverlayMode initialMode)
+        {
+            if (_captureUiBusy || _recording.IsRecording)
+            {
+                _tray?.ShowTip(_recording.IsRecording ? "正在录屏中，请先停止当前录屏。" : "截图/选择窗口已打开。");
+                return;
+            }
+            _captureUiBusy = true;
+            try
+            {
+                ClosePreviewWindow();
+                var frame = _screenshots.CaptureVirtualScreen();
+                var overlay = new CaptureOverlayWindow(frame, initialMode, _log, _settings.Current.NumberLabelEnabled);
+                overlay.ShowDialog();
+                if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
+                {
+                    SaveOverlayScreenshot(overlay);
+                }
+                else if (overlay.Action == CaptureAction.Record && overlay.SelectedMonitor != null)
+                {
+                    // The unified overlay already showed the 3-second countdown while keeping the
+                    // selection frame visible, so start recording immediately without a second countdown.
+                    await StartRecordingSafeAsync(overlay.SelectedRegion, overlay.SelectedMonitor, false);
+                }
+                else
+                {
+                    _log.Info("Capture overlay cancelled");
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Error("截图/录屏框选失败", ex);
+                _tray?.ShowTip("截图/录屏失败：" + ex.Message, System.Windows.Forms.ToolTipIcon.Error);
+                ShowError("截图/录屏失败", ex);
+            }
+            finally
+            {
+                _captureUiBusy = false;
+            }
+        }
+
+        void SaveOverlayScreenshot(CaptureOverlayWindow overlay)
+        {
+            string path = _screenshots.SavePng(overlay.ResultImage, _settings.Current.ScreenshotDir, out string err);
+            if (path == null)
+            {
+                _tray?.ShowTip("截图保存失败：" + err, System.Windows.Forms.ToolTipIcon.Error);
+                ShowError("截图保存失败", new IOException(err ?? "未知错误"));
+                return;
+            }
+            bool clip = ClipboardService.SetImageAndFile(overlay.ResultImage, path);
+            string name = Path.GetFileName(path);
+            if (clip)
+            {
+                _log.Info("Screenshot clipboard copy OK: " + path);
+                _tray?.ShowTip($"截图已保存并复制到剪贴板\n{name}");
+            }
+            else
+            {
+                _log.Warn("Screenshot clipboard copy failed: " + path);
+                _tray?.ShowTip($"截图已保存，但复制到剪贴板失败\n{name}", System.Windows.Forms.ToolTipIcon.Warning);
+            }
+            ShowScreenshotPreview(path, overlay.ResultImage);
+        }
+
+        void ShowScreenshotPreview(string path, BitmapSource image)
+        {
+            if (image == null) return;
+            int w = image.PixelWidth, h = image.PixelHeight;
+            ShowPreviewWindow(() => new CapturePreviewWindow(path, image, false,
+                "单击可再次复制图片", $"{w} × {h}", _log));
+        }
+
+        void ShowRecordingPreview(RecordingResult r)
+        {
+            double mb = r.SizeBytes / 1048576.0;
+            var durSpan = TimeSpan.FromSeconds(Math.Round(Math.Max(0, r.Duration.TotalSeconds)));
+            string dur = durSpan.TotalHours >= 1 ? durSpan.ToString(@"hh\:mm\:ss") : durSpan.ToString(@"mm\:ss");
+            string hint = $"{r.Duration.TotalSeconds:F1}s · {mb:F1} MB · 双击播放";
+            ShowPreviewWindow(() => new CapturePreviewWindow(r.Path, null, true, hint, dur, _log));
+        }
+
+        void ShowPreviewWindow(Func<CapturePreviewWindow> factory)
+        {
+            if (_settings == null || !_settings.Current.ShowPreviewAfterCapture) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                ClosePreviewWindow();
+                try
+                {
+                    var w = factory();
+                    _previewWindow = w;
+                    w.Closed += (s, e) => { if (ReferenceEquals(_previewWindow, w)) _previewWindow = null; };
+                    w.Show();
+                }
+                catch (Exception ex)
+                {
+                    _log?.Warn("显示预览小窗失败: " + ex.Message);
+                }
+            }));
+        }
+
+        void ClosePreviewWindow()
+        {
+            var w = _previewWindow;
+            _previewWindow = null;
+            if (w == null) return;
+            try
+            {
+                if (w.Dispatcher.CheckAccess()) w.Close();
+                else w.Dispatcher.BeginInvoke(new Action(() => { try { w.Close(); } catch { } }));
+            }
+            catch { }
+        }
+
+        async Task RunScreenshotFullAsync()
+        {
+            if (_captureUiBusy || _recording.IsRecording)
+            {
+                _tray?.ShowTip(_recording.IsRecording ? "正在录屏中，暂时不能截图。" : "截图/选择窗口已打开。");
+                return;
+            }
+            _captureUiBusy = true;
+            try
+            {
+                ClosePreviewWindow();
+                var mon = MonitorService.FromCursor();
+                var frame = _screenshots.CaptureScreenRect(mon.Bounds);
+                string path = _screenshots.SavePng(frame.Image, _settings.Current.ScreenshotDir, out string err);
+                if (path == null)
+                {
+                    ShowError("全屏截图保存失败", new IOException(err ?? "未知错误"));
+                    return;
+                }
+                bool clip = ClipboardService.SetImageAndFile(frame.Image, path);
+                string name = Path.GetFileName(path);
+                _log.Info($"Fullscreen screenshot: monitor={mon.DisplayLabel} path={path} clipboard={clip}");
+                _tray?.ShowTip(clip ? $"全屏截图已保存并复制到剪贴板\n{name}" : $"全屏截图已保存，但复制到剪贴板失败\n{name}",
+                    clip ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Warning);
+                ShowScreenshotPreview(path, frame.Image);
+            }
+            catch (Exception ex)
+            {
+                _log.Error("全屏截图失败", ex);
+                _tray?.ShowTip("全屏截图失败：" + ex.Message, System.Windows.Forms.ToolTipIcon.Error);
+                ShowError("全屏截图失败", ex);
+            }
+            finally { _captureUiBusy = false; }
+            await Task.CompletedTask;
+        }
+
+        // ------------------------------------------------------------ recordings
+
+        async Task RunRecordFullAsync()
+        {
+            if (_captureUiBusy || _recording.IsRecording)
+            {
+                _tray?.ShowTip(_recording.IsRecording ? "已经在录屏中。" : "截图/选择窗口已打开。");
+                return;
+            }
+            _captureUiBusy = true;
+            try
+            {
+                ClosePreviewWindow();
+                var mon = MonitorService.FromCursor();
+                await StartRecordingSafeAsync(mon.Bounds, mon, true);
+            }
+            catch (Exception ex)
+            {
+                _log.Error("全屏录屏准备失败", ex);
+                ShowError("全屏录屏失败", ex);
+            }
+            finally { _captureUiBusy = false; }
+        }
+
+        async Task RunRecordMonitorAsync(int index)
+        {
+            if (_captureUiBusy || _recording.IsRecording)
+            {
+                _tray?.ShowTip(_recording.IsRecording ? "已经在录屏中。" : "截图/选择窗口已打开。");
+                return;
+            }
+            var monitors = MonitorService.Enumerate();
+            if (index < 0 || index >= monitors.Count)
+            {
+                _tray?.ShowTip("指定的显示器不存在。", System.Windows.Forms.ToolTipIcon.Warning);
+                return;
+            }
+            _captureUiBusy = true;
+            try
+            {
+                ClosePreviewWindow();
+                var mon = monitors[index];
+                await StartRecordingSafeAsync(mon.Bounds, mon, true);
+            }
+            catch (Exception ex)
+            {
+                _log.Error("指定显示器录屏失败", ex);
+                ShowError("录屏失败", ex);
+            }
+            finally { _captureUiBusy = false; }
+        }
+
+        async Task StartRecordingSafeAsync(Rectangle region, MonitorInfo mon, bool countdown)
+        {
+            try
+            {
+                bool started = await _recording.StartAsync(region, mon, _settings.Current, countdown);
+                if (started) _log.Info($"Recording UI active: region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={mon.DisplayLabel}");
+            }
+            catch (Exception ex)
+            {
+                _log.Error("录屏启动失败", ex);
+                _tray?.ShowTip("录屏失败：" + ShortMessage(ex.Message), System.Windows.Forms.ToolTipIcon.Error);
+                ShowError("录屏失败", ex);
+            }
+        }
+
+        async Task StopRecordingFromCommandAsync()
+        {
+            if (!_recording.IsRecording)
+            {
+                _tray?.ShowTip("当前没有正在进行的录屏。");
+                return;
+            }
+            await _recording.StopAsync();
+        }
+
+        void OnRecordingSaved(RecordingResult r)
+        {
+            bool clip = ClipboardService.SetText(r.Path);
+            string name = Path.GetFileName(r.Path);
+            double mb = r.SizeBytes / 1048576.0;
+            _log.Info($"Recording saved UI: path={r.Path} size={r.SizeBytes} duration={r.Duration.TotalSeconds:F1}s fps={r.FrameRate} softwareFallback={r.UsedSoftwareFallback} clipboard={clip}");
+            string tipBody = clip
+                ? $"录屏已保存，文件路径已复制到剪贴板\n{name} · {mb:F1} MB · {r.Duration.TotalSeconds:F1}s"
+                : $"录屏已保存，但复制路径到剪贴板失败\n{name} · {mb:F1} MB";
+            if (!string.IsNullOrWhiteSpace(r.Notes)) tipBody += "\n" + ShortMessage(r.Notes);
+            if (clip) _tray?.ShowTip(tipBody);
+            else _tray?.ShowTip(tipBody, System.Windows.Forms.ToolTipIcon.Warning);
+            ShowRecordingPreview(r);
+        }
+
+        void OnRecordingFailed(Exception ex)
+        {
+            string msg = ShortMessage(ex.Message);
+            _tray?.ShowTip("录屏保存失败：" + msg, System.Windows.Forms.ToolTipIcon.Error);
+            ShowError("录屏失败", ex);
+        }
+
+        // ------------------------------------------------------------ settings / misc
+
+        void ShowSettings()
+        {
+            if (_settingsWindow != null)
+            {
+                if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
+                _settingsWindow.Activate();
+                return;
+            }
+            var win = new SettingsWindow(_settings, _log, ApplySettings);
+            _settingsWindow = win;
+            win.Closed += (s, e) => { if (ReferenceEquals(_settingsWindow, win)) _settingsWindow = null; };
+            win.Show();
+            win.Activate();
+            WindowPlacement.ForceForeground(win);
+        }
+
+        string ApplySettings(AppSettings draft)
+        {
+            var errors = draft.Validate();
+            if (errors.Count > 0) return string.Join(" ", errors);
+            var old = _settings.Current.Clone();
+            var hotkeyErrors = _hotkeys.RegisterAll(draft);
+            if (hotkeyErrors.Count > 0)
+            {
+                _hotkeys.RegisterAll(old);
+                return string.Join(" ", hotkeyErrors);
+            }
+            bool startupOk = StartupService.SetEnabled(draft.AutoStart, _log);
+            if (!startupOk)
+            {
+                _hotkeys.RegisterAll(old);
+                return "写入开机自启注册表项失败，请查看日志。";
+            }
+            _settings.Save(draft);
+            if (_settingsWindow != null) _settingsWindow.Topmost = draft.TopMost;
+            return null;
+        }
+
+        void ToggleAutoStart()
+        {
+            var draft = _settings.Current.Clone();
+            draft.AutoStart = !draft.AutoStart;
+            string err = ApplySettings(draft);
+            if (!string.IsNullOrEmpty(err))
+            {
+                _tray?.ShowTip("设置开机自启失败：" + err, System.Windows.Forms.ToolTipIcon.Error);
+                return;
+            }
+            _tray?.ShowTip(draft.AutoStart ? "已开启开机自启。" : "已关闭开机自启。");
+        }
+
+        async Task ExitAsync()
+        {
+            if (_exiting) return;
+            _exiting = true;
+            try
+            {
+                if (_recording != null && _recording.IsRecording) await _recording.StopAsync();
+            }
+            catch (Exception ex) { _log?.Error("退出前停止录屏失败", ex); }
+            Shutdown(0);
+        }
+
+        void ShowError(string title, Exception ex)
+        {
+            try
+            {
+                string msg = $"{title}：{ex.Message}\n错误码：0x{ex.HResult:X8}\n\n日志：{_log?.CurrentLogPath}";
+                MessageBox.Show(msg, "CaptureSMX", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch { }
+        }
+
+        static string ShortMessage(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "未知错误";
+            s = s.Replace("\r", " ").Replace("\n", " ");
+            return s.Length > 140 ? s.Substring(0, 137) + "..." : s;
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            try { ClosePreviewWindow(); } catch { }
+            _log?.Info("CaptureSMX exiting");
+            try { _hotkeys?.Dispose(); } catch { }
+            try { _tray?.Dispose(); } catch { }
+            try { _single?.Dispose(); } catch { }
+            base.OnExit(e);
+        }
+    }
+}

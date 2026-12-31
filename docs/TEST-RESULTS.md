@@ -1,0 +1,352 @@
+# CaptureSMX 0.1.0 实测结果
+
+测试日期：2026-12-31（Asia/Shanghai）  
+主测试机：SMX-家用（当前环境）
+
+## 1. 测试环境
+
+| 项目 | 结果 |
+| --- | --- |
+| 系统标识 | Windows 10 Pro，DisplayVersion 26H1，Build 28000.1719（精简版系统） |
+| Store 截图 / Game Bar | `Get-AppxPackage` 未找到 ScreenSketch / SnippingTool / XboxGamingOverlay；`C:\Windows\System32\SnippingTool.exe`、`GameBar.exe` 均不存在 |
+| 显示器 | 单显示器，3840 × 2400，Windows 缩放 200%（应用日志 `windowDip=1920.0x1200.0 dpiScale=2.00`） |
+| 显卡 | NVIDIA GeForce RTX A400、Intel Graphics（另有虚拟显示适配器） |
+| 构建工具 | .NET SDK 8.0.428（`E:\Program Files\dotnet-sdk-8\dotnet.exe`） |
+| 运行环境 | .NET 8 Desktop Runtime x64 |
+| 部署路径 | `E:\Program Files\CaptureSMX\CaptureSMX.exe` |
+| PE 子系统 | `2 = WINDOWS_GUI`，x64（无控制台窗口） |
+| 配置 | `C:\Users\SunmanXU\AppData\Local\CaptureSMX\settings.json`（最终恢复为默认值） |
+| 日志 | `C:\Users\SunmanXU\AppData\Local\CaptureSMX\logs\capture-20261231.log` |
+
+验证用工具：系统自带 `CopyFromScreen` 截图、PowerShell UI Automation、Win32 `mouse_event` / `keybd_event` 输入脚本（[tests/UiInput.ps1](../tests/UiInput.ps1)）、本机已安装的 `ffprobe` / `ffmpeg`（仅用于检查成片，未捆绑进 CaptureSMX）。
+
+## 2. 验收项逐项结果
+
+### 2.1 托盘常驻、单实例、无控制台、开机自启
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 启动 `CaptureSMX.exe` | 进程存活，无主窗口 / 无控制台，日志写入 `Hotkey registered: screenshot = Alt+Shift+S`、`record = Alt+Shift+R` | 通过 |
+| PE 子系统检查 | `Subsystem = 2 (WINDOWS_GUI)`，Machine `0x8664` | 通过 |
+| 再次启动 `--settings` | 进程数仍为 1，设置窗口打开；命令行通过命名管道转发给现有实例 | 通过 |
+| `--record` / `--stop` 转发 | `--record` 进入区域录屏、`--stop` 让已在运行的实例停止并保存 MP4 | 通过 |
+| 开机自启默认关闭 | 设置 JSON `AutoStart=false`；注册表 `HKCU\...\Run\CaptureSMX` 不存在 | 通过 |
+| 设置中开启开机自启 | 通过设置窗口切换并保存后，注册表值为 `"E:\Program Files\CaptureSMX\CaptureSMX.exe"` | 通过 |
+| 设置中关闭开机自启 | 再切回关闭并保存后，注册表值被删除，`settings.json` 中 `AutoStart=false` | 通过 |
+
+### 2.2 设置窗口
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 窗口外观 | 自绘顶栏（置顶 / 最小化 / 最大化还原 / 关闭）、深蓝黑底、圆角卡片、蓝色强调色，无原生标题栏；截图见 [settings-window.png](evidence/settings-window.png) | 通过 |
+| 置顶按钮 | 鼠标点击置顶：`settings.json` 的 `TopMost` 变为 `true`；再点变回 `false` | 通过 |
+| 最大化 / 还原 | UIA 触发最大化：窗口状态 `Maximized`，按钮图标从 `E922` 切到 `E923`；还原后 `Normal`，图标回到 `E922` | 通过 |
+| 保存设置 | UI 实际修改 30 → 15 → 30 FPS、麦克风选择、指针开关、系统声音开关、开机自启；`settings.json` 与注册表同步变化 | 通过 |
+| 修改快捷键 | 点击截图快捷键输入框，按下 `Alt+Shift+X` → 保存 → `ScreenshotHotkey=Alt+Shift+X`，日志显示注册成功；按 `Alt+Shift+X` 成功弹出截图覆盖层；随后改回 `Alt+Shift+S` 并复测生效 | 通过 |
+| 快捷键占用回滚 | 实现为：注册失败时恢复旧快捷键并在窗口底部显示错误、不关闭窗口（代码路径）；本机默认键未被占用 | 代码已实现，未人为占用按键做实测 |
+| 取消 / 关闭 | 关闭后进程仍在托盘运行，主窗口标题为空 | 通过 |
+
+### 2.3 截图：区域选择、重新调整、标注、撤销重做、保存与剪贴板
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 默认快捷键 `Alt+Shift+S` 打开覆盖层 | 日志：`Capture overlay ready: mode=Screenshot virtual=(0,0,3840,2400) windowDip=1920.0x1200.0 dpiScale=2.00` | 通过 |
+| 冻结屏幕 + 选区 + 尺寸 | 截图覆盖层冻结桌面、显示遮罩和实时像素尺寸；物理拖动 `(600,500) → (1600,1100)` 显示 `1000 × 600`；见 [overlay-selection.png](evidence/overlay-selection.png) | 通过 |
+| 重新调整选区 | 拖动右下角手柄 `(1600,1100) → (1700,1200)`，尺寸标签变成 `1100 × 700` | 通过 |
+| 标注工具 | 实际在覆盖层中画出矩形、椭圆、箭头、画笔、马赛克、中文文字 `测试文字 SMX`；工具栏切换与字母快捷键均生效；见 [overlay-annotated.png](evidence/overlay-annotated.png) | 通过 |
+| 文字输入 | 文字工具点击后出现编辑框；用剪贴板粘贴中文文本并按 `Enter` 提交；导出 PNG 中文字渲染正确 | 通过 |
+| 撤销 / 重做 | 在 6 个标注状态按 `Ctrl+Z` 后文字区域红色像素 `4371 → 0`，按 `Ctrl+Y` 后 `0 → 4371`（PIL 统计） | 通过 |
+| `Enter` 确认 / `Esc` 取消 | `Enter` 保存并关闭；`Esc` 覆盖层关闭，日志 `Screenshot cancelled` | 通过 |
+| PNG 导出尺寸与位置 | 选区 `(500,500,800,500)` 导出 PNG 为 `800 × 500`；在 `(600,600)-(900,800)` 画的矩形在 PNG 中准确位于局部 `(100,100)-(400,300)`，4K 200% 下无偏移；见 [screenshot-region-800x500.png](evidence/screenshot-region-800x500.png) | 通过 |
+| 综合 PNG 样例 | 1000 × 600 PNG 包含全部 6 种标注，文件 79,261 字节；见 [screenshot-annotated-1000x600.png](evidence/screenshot-annotated-1000x600.png) | 通过 |
+| 自动复制到剪贴板 | WPF `Clipboard` 读取：图片 `800 × 500`，文件列表包含同一 PNG 路径；日志 `Screenshot clipboard copy OK` | 通过 |
+| 全屏截图（鼠标所在屏幕） | `--screenshot-full`：保存 3840 × 2400 PNG（1,505,822 字节），剪贴板图片 3840 × 2400 + 文件路径，日志 `Fullscreen screenshot ... clipboard=True`；见 [screenshot-fullscreen-3840x2400.png](evidence/screenshot-fullscreen-3840x2400.png) | 通过 |
+| 4K 200% 坐标 | 覆盖层按物理像素铺满 3840 × 2400，尺寸标签、选区、标注、导出 PNG 坐标一致，无 2x 偏移 | 通过 |
+
+> 说明：截图覆盖层默认隐藏 IME，避免中文输入法把 `R/E/A/P/T/M` 工具快捷键吞成候选词；进入文字编辑时恢复 IME，提交 / 取消后再次关闭。该问题在实测中发现并已修复，修复后快捷键与中文文字输入均通过。
+
+### 2.4 录屏：区域 / 全屏、倒计时、控制条、编码、音频、指针
+
+测试素材：`tests/tone.wav`（440 Hz、-8.7 dBFS 左右、48 kHz 立体声）；录屏时用本机默认播放设备播放，经 WASAPI loopback 捕获。`ffprobe` / `ffmpeg volumedetect` 仅用于验证成片。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 区域录屏 `1280×720@30` + 系统声音，`--stop` 停止 | `Recording_20261231_170647_402.mp4`，429,793 字节；H.264 `1280×720`、30/1 fps、199 帧、视频 6.73 s；AAC 48 kHz 立体声、272 帧；格式时长 6.73 s；音频 mean `-11.8 dB`、max `-8.7 dB`；剪贴板文本等于文件完整路径；见 [recording-1280x720-30fps-sysaudio.mp4](evidence/recording-1280x720-30fps-sysaudio.mp4) | 通过 |
+| 快捷键第二次按下停止 | 区域录屏与全屏录屏中按 `Alt+Shift+R` 均停止并保存；进程保持存活 | 通过 |
+| 3 秒倒计时 | 日志 `Countdown started` 到 `Starting recording` 间隔约 3.1 s；倒计时窗口带 `WDA_EXCLUDEFROMCAPTURE`（GDI 截图不可见属预期） | 通过 |
+| 录制控制条 | 录制中枚举到可见窗口：`CaptureSMX 录制中`，物理矩形 `(1572,52)-(2268,176)`（顶部居中）；日志 `RecordingBar shown; excluded from capture` | 通过 |
+| 控制条 / 选区不进入画面 | 3840×2400 全屏录制第 6 秒抽帧，顶部中心区域显示正常桌面窗口（无深色控制条）；见 [recording-bar-excluded-topcrop.png](evidence/recording-bar-excluded-topcrop.png) | 通过 |
+| 全屏 `3840×2400`，设置 30 FPS，软件编码自动降帧 | 自动改为 15 FPS 并在日志/托盘提示说明；`Recording_20261231_171311_477.mp4`，5,543,822 字节；H.264 3840×2400、15/1 fps、109 帧、7.27 s；格式时长 7.38 s，对应实际录制 7.3 s，时长完整；见 [recording-3840x2400-15fps-auto-downshift.mp4](evidence/recording-3840x2400-15fps-auto-downshift.mp4) | 通过（自动降帧） |
+| 全屏 `3840×2400`，显式 15 FPS | `Recording_20261231_171122_859.mp4`，7,032,266 字节；H.264 3840×2400、15/1 fps、142 帧、视频 9.47 s；格式时长 9.58 s，对应实际录制 9.4 s；音频 mean `-11.8 dB`、max `-8.6 dB` | 通过 |
+| 区域 `1280×720@60` + 系统声音 + 指针 | `Recording_20261231_171610_836.mp4`，402,081 字节；H.264 1280×720、60/1 fps、avg 60/1、344 帧、5.73 s；AAC 5.76 s；格式时长 5.80 s，对应实际录制 5.7 s；剪贴板路径复制成功；见 [recording-1280x720-60fps-cursor-on.mp4](evidence/recording-1280x720-60fps-cursor-on.mp4) | 通过 |
+| 录制鼠标指针 = 开 | 录制中鼠标移动到物理 `(950,700)`；抽帧在选区局部 `(750,500)` 处可见白色箭头指针；见 [recording-frame-cursor-on.png](evidence/recording-frame-cursor-on.png) | 通过 |
+| 鼠标指针 = 关 | 在设置窗口关闭「录制鼠标指针」并保存；同样录制并移动鼠标到 `(950,700)`；抽帧该位置无指针；见 [recording-frame-cursor-off.png](evidence/recording-frame-cursor-off.png) | 通过 |
+| 系统声音 = 关 | 在设置窗口关闭「录制系统声音」并保存；输出仅 1 条 H.264 视频流，无 AAC 音轨（`Recording_20261231_171847_655.mp4`，5.17 s） | 通过 |
+| 麦克风选择与混音 | 设置窗口选择 `Microphone (2- Razer Seiren V3 Mini)`；日志 `Audio capture started: system=True, microphone=Microphone (2- Razer Seiren V3 Mini)`，`Audio chunk=100 ... sysFrames=96479 micFrames=138239`；输出 AAC 48 kHz 立体声，视频 5.60 s / 音频 5.67 s；mean `-12.6 dB`、max `-7.9 dB`（系统声音 + 麦克风混音）；见日志 17:14:46–17:14:52 | 通过 |
+| 录制完成剪贴板与托盘 | 日志 `Recording saved UI: ... clipboard=True` 紧接 `TrayTip shown [Info]: 录屏已保存，文件路径已复制到剪贴板 ...`；剪贴板文本与文件路径一致 | 通过 |
+| 15/30/60 FPS 设置 | 设置窗口可保存 15 / 30 / 60；实际成片 `15/1`、`30/1`、`60/1` 均得到验证 | 通过 |
+
+### 2.5 录屏编码器信息与回退
+
+在 SMX-家用（RTX A400 + Intel Graphics 混合显卡）上实际日志（硬件编码准备失败、软件回退成功）：
+
+```text
+Recorder ready: monitor=\\.\DISPLAY1 item=3840x2400 region=(200,200,1280,720) fps=30 cursor=True bitrate=4000000 audio=True sys=True mic=off
+MediaStreamSource closed: Done
+[ERROR] MediaTranscoder prepare exception (hardware=True) | COMException:  | HRESULT=0xC00D6D60
+[WARN] H.264 硬件编码不可用，回退到 Windows 自带 Media Foundation 软件 H.264 编码器。硬件 HRESULT=0xC00D6D60
+[INFO] MediaTranscoder prepared: hardware=False, fallback=True, video=H264 1280x720@30 4000000bps, audio=AAC 48kHz stereo 192k
+```
+
+- 硬件加速尝试：`HardwareAccelerationEnabled = true` 时 `PrepareMediaStreamSourceTranscodeAsync` 抛出 `COMException`，真实 HRESULT = **`0xC00D6D60`**；即使保持同样输入格式，软件路径可正常准备。
+- 软件回退：`HardwareAccelerationEnabled = false`，仍为 Windows 自带 Media Foundation H.264 编码器 + AAC 编码器，输出 MP4 经 `ffprobe` 确认为 `h264 (avc1) + aac`，可正常解码抽帧。
+- 后续录制在同一进程内会记住硬件不可用并直接走软件回退，日志仍保留原始 HRESULT。
+- 在 WFHZY08（公司机）上同版本 0.1.0 构建包、同一编码参数准备结果为 `hardware=True, fallback=False`，`1280×720@30` 与 `2560×1440@30` 均实际走硬件编码并成功保存（之后构建仅把前台抢占改为后台线程、修正异常对象 HResult 赋值，编码配置与流程未变），说明硬件路径本身可用，家用机是环境相关的硬件编码不可用。
+- 失败路径实测：开发中曾因复用 `MediaStreamDescriptor` 触发软件回退 `0xC00D4650`；当时 CaptureSMX 弹出带原因和 HRESULT 的错误框、托盘错误提示，并把完整异常写入日志，没有静默失败。随后改为每次尝试新建 Descriptor，该问题已修复。
+
+### 2.6 4K 200% 截图 / 录屏对齐专项
+
+| 测试 | 结果 |
+| --- | --- |
+| 覆盖层 DPI | 日志 `dpiScale=2.00`，WPF 窗口 `1920×1200 DIP` 对应物理 `3840×2400` |
+| 选区尺寸 | 物理鼠标 `(600,500)→(1600,1100)` → 标签 `1000 × 600`；调整手柄后 `1100 × 700` |
+| 标注坐标 | 物理 `(700,600)→(1000,800)` 的矩形在 1000×600 导出 PNG 中位于局部 `(100,100)-(300,300)` |
+| 录屏裁剪 | 选区 `(200,200)-(1480,920)` 输出 MP4 为 `1280×720`，抽帧内容与桌面该区域一致 |
+| 全屏录屏 | 输出 `3840×2400`（自动降帧后 15 FPS），抽帧与桌面布局一致 |
+
+### 2.7 公司机 WFHZY08（2K 2560×1440、100% 缩放）补充验证
+
+补充测试机：WFHZY08（公司机，Windows 10 IoT Enterprise LTSC 2024 24H2，Build 26100.8037，.NET Desktop Runtime 8.0.0）。桌面环境：主显示器 `2560×1440 @ (0,0)`、DPI 96（100%），另有两块虚拟显示器 `3840×2160` 位于负坐标 / 正坐标，虚拟桌面 `(0,-715,6400,4320)`。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 截图快捷键冲突处理 | `Alt+Shift+S` 在 WFHZY08 已被其他程序占用：`RegisterHotKey` 返回 Win32 错误 `1409`；CaptureSMX 弹出托盘警告「截图快捷键 Alt+Shift+S 注册失败…」，不崩溃，另一个快捷键 `Alt+Shift+R` 仍正常注册 | 通过（冲突降级） |
+| 2K 全屏截图 | 命令行 `--screenshot-full`（鼠标位于主显示器）：保存 PNG `2560×1440`、4,035,006 字节；日志 `monitor=显示器 1（2560×1440，主显示器）`、`clipboard=True`；剪贴板图片 `2560×1440` | 通过 |
+| 2K 100% 区域截图 + 标注 | `--screenshot`：日志 `Capture overlay ready: ... virtual=(0,-715,6400,4320) windowDip=6400.0x4320.0 dpiScale=1.00`；物理拖动 `(300,300)→(1300,900)` 得到全局选区 `(300,1015,1000,600)`（虚拟桌面顶部 y=-715）；导出 PNG `1000×600`、974,701 字节；在 `(400,400)-(700,600)` 画的矩形在 PNG 中位于局部 `(100,100)-(400,300)`；剪贴板写入成功；见 [company-wfhzy08-2k-region.png](evidence/company-wfhzy08-2k-region.png) | 通过 |
+| 2K 区域录屏 `1280×720@30` + 系统声音 | **硬件编码成功**：日志 `MediaTranscoder prepared: hardware=True, fallback=False, video=H264 1280x720@30 4000000bps`；输出 `Recording_20261231_172910_311.mp4`，3,052,846 字节；H.264 1280×720、30/1 fps、163 帧、5.43 s；AAC 48 kHz 立体声、257 帧、5.48 s；格式 5.49 s；日志 `clipboard=True`、`TrayTip shown [Info]` | 通过 |
+| 2K 全屏录屏 `2560×1440@30` + 系统声音，硬件编码 | `Recording_20261231_172955_451.mp4`，47,645,520 字节；H.264 2560×1440、30/1 fps、1010 帧、33.67 s；AAC 48 kHz 立体声、1577 帧、33.64 s；格式 33.69 s；日志 `hardware=True, fallback=False`、`clipboard=True` | 通过 |
+| 倒计时延迟问题 | WFHZY08 该次全屏录屏测试中，倒计时从日志开始到实际录制耗时约 14.4 s（主因定位为 `ForegroundWindow` 跨进程前台抢占调用在 UI 线程阻塞）。已将 `WindowPlacement.ForceForeground` 改为线程池后台执行，WPF 计时器不再被阻塞；修复后家用机复测倒计时仍约 3 s、无点击直接 `Esc` 取消正常；WFHZY08 统一框选版复测：`Countdown started 18:40:41.881` → `Starting recording 18:40:44.953`，耗时 3.07 s | 已修复（WFHZY08 复测通过） |
+
+> WFHZY08 早期补充测试曾从临时包 `E:\Temp\CaptureSMX-test` 运行并在测试后清理；本轮（2026-12-31 晚）已在 WFHZY08 同步工程源码 `E:\Projects\capture-smx`，本机 .NET 8 构建并永久安装到 `E:\Program Files\CaptureSMX\CaptureSMX.exe`，统一框选版复测通过，详见 2.9。未改动 `E:\Projects\hub-smx`。
+
+### 2.8 统一框选界面 + QQ 风格标注（2026-12-31 迭代复测）
+
+迭代内容：截图与录屏入口统一为一个框选覆盖层，框选后下方保留截图和录屏按钮；标注新增直线、高亮笔、自动序号、多行文字、8 色、三档大小，文字可粘贴中文，移动选区时标注跟随。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 统一框选界面（截图入口） | `--screenshot` 打开覆盖层，物理拖动 `(500,400)→(1500,1000)` 显示 `1000 × 600`，下方双行工具栏含 10 种标注工具、8 色、细/中/粗、取消、`完成 Enter`（主按钮）、`● 录屏`（次按钮）；见 [overlay-unified-screenshot-mode.png](evidence/overlay-unified-screenshot-mode.png) | 通过 |
+| 统一框选界面（录屏入口） | `--record` 打开同一覆盖层，物理拖动 `(600,400)→(1400,900)` 显示 `800 × 500`，工具栏主按钮为 `● 开始录屏 Enter`、次按钮为 `截图`；见 [overlay-unified-record-mode.png](evidence/overlay-unified-record-mode.png) | 通过 |
+| 4K 200% 坐标 | 新覆盖层在 3840×2400、200% 下选区、尺寸标签、工具栏、标注笔迹与导出 PNG 局部坐标一致；物理像素坐标无 2 倍偏移 | 通过 |
+| QQ 风格标注 | 快捷键 `R/A/H/N/T` 分别画矩形、箭头、高亮笔、序号 1/2、文字；黄色（点击第 3 个色块）应用到箭头、序号、文字和高亮笔；见 [overlay-unified-annotations.png](evidence/overlay-unified-annotations.png) | 通过 |
+| 撤销 / 重做 | 提交后按 `Ctrl+Z` 移除文字标注（撤销按钮置灰 / 重做可用），按 `Ctrl+Y` 恢复；见 [overlay-unified-undo.png](evidence/overlay-unified-undo.png)、[overlay-unified-redo.png](evidence/overlay-unified-redo.png) | 通过 |
+| 截图保存与剪贴板 | `Enter` 确认：日志 `Screenshot composed: selection=(400,400,1000,600) annotations=6`，保存 `Screenshot_20261231_180956_381.png`（58,891 字节，1000×600）；剪贴板图片 1000×600 + 文件列表；导出 PNG 中矩形、序号、箭头、文字、高亮笔均清晰且无偏移；见 [screenshot-unified-1000x600.png](evidence/screenshot-unified-1000x600.png) | 通过 |
+| 多行中文文字 | 文字工具点击后 `Ctrl+V` 粘贴「中文标注 第一行」，`Shift+Enter` 换行再粘贴 `Second line 123`，`Enter` 提交；覆盖层与导出 PNG 中两行中文 / 英文渲染正确；见 [overlay-unified-text-multiline.png](evidence/overlay-unified-text-multiline.png) | 通过 |
+| 移动选区与标注 | 切换选择工具后拖拽选区内空白处 `(1200,900)→(1300,950)`，选区从 `(500,400)` 移到 `(600,450)`，文字标注同步跟随；日志 `Screenshot composed: selection=(600,450,1000,600) annotations=1`，导出 PNG 中文字位于新位置；见 [screenshot-unified-moved-1000x600.png](evidence/screenshot-unified-moved-1000x600.png) | 通过 |
+| 截图入口点击「● 录屏」 | 用 UIA 触发 `● 录屏`：日志 `Record action chosen from overlay: initialMode=Screenshot region=(500,400,1000,600)` → 3 秒倒计时 → 开始录制；录制约 6.9 s 后 `--stop` 保存 `Recording_20261231_181121_533.mp4`（423,047 字节）；`ffprobe`：H.264 1000×600 30 fps + AAC 48 kHz 立体声，可解码抽帧；抽帧与桌面 `(500,400,1000,600)` 区域一致、无工具栏 / 选区边框进入画面；见 [recording-unified-frame.png](evidence/recording-unified-frame.png) | 通过 |
+| 录屏入口开始 / 停止 | `--record` 框选 `(600,400,800,500)` 后按 `Enter`：`Recording UI active: region=(600,400,800,500)`，界面无残留；按 `Alt+Shift+R` 停止，保存 `Recording_20261231_181040_478.mp4`（126,770 字节，30 fps，硬件 `0xC00D6D60` 自动软件回退） | 通过 |
+| 录屏入口点击「截图」 | `--record` 框选 `(600,400,700,450)` 后用 UIA 触发 `截图`：保存 `Screenshot_20261231_181243_123.png`（10,673 字节，700×450），剪贴板成功；日志 `Screenshot composed: selection=(600,400,700,450) annotations=0` | 通过 |
+| 取消路径 | 截图模式、录屏模式下按 `Esc` 均关闭覆盖层且不保存文件，日志 `Capture overlay cancelled`；未选择区域按 `Enter` 不产生动作 | 通过 |
+| 全局快捷键入口 | 发送 `Alt+Shift+S`：日志 `Capture overlay ready: mode=Screenshot`，拖拽 `(500,450)→(1500,1050)` 显示 `1000 × 600` 和新双行工具栏；见 [overlay-unified-hotkey.png](evidence/overlay-unified-hotkey.png)；按 `Esc` 取消 | 通过 |
+| 入口互斥 | 录制中或覆盖层打开时再次触发截图 / 录屏入口由 `RunCaptureOverlayAsync` 统一拦截并托盘提示；录屏中停止键 `Alt+Shift+R` 仍走停止保存路径（上项已实测） | 通过 |
+| 输入脚本 DPI 适配 | 更新 [tests/UiInput.ps1](../tests/UiInput.ps1)：启动时声明 PerMonitorV2 DPI 感知，`Screen-Shot` 按 `SystemInformation.VirtualScreen` 抓全虚拟桌面，解决 4K 200% 下测试脚本鼠标坐标被系统乘 2 的问题（应用本身坐标正确） | 测试工具修复 |
+
+> 说明：本次复测在 SMX-家用（单显示器 3840×2400、200%）完成，未改动 `E:\Projects\hub-smx`；公司机 WFHZY08 同版统一框选回归见 2.9。
+
+### 2.9 公司机 WFHZY08 统一框选版回归（2K 2560×1440、100% 缩放）
+
+WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 8 构建后自动部署到 `E:\Program Files\CaptureSMX`（`CaptureSMX.exe` 0.1.0，PE subsystem=2 无控制台）；托盘进程运行中，注册快捷键 `Alt+Shift+S` / `Alt+Shift+R` 均成功。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 统一框选界面（2K 100%） | `--screenshot` 打开覆盖层：`Capture overlay ready: mode=Screenshot virtual=(0,-715,6400,4320) windowDip=6400.0x4320.0 dpiScale=1.00`；物理拖动 `(400,300)→(1200,800)` 显示 `800 × 500`，下方双行工具栏完整、位置无偏移；见 [company-wfhzy08-2k-unified.png](evidence/company-wfhzy08-2k-unified.png) | 通过 |
+| QQ 风格标注 + 截图保存 | 通过 UIA 定位工具栏按钮并鼠标点击：矩形（绿）、直线、箭头、高亮笔、序号 1/2、文字工具粘贴中文「公司机 2K 统一框选测试」；日志 `Screenshot composed: selection=(400,1015,800,500) annotations=7`；保存 `Screenshot_20261231_184003_757.png`（255,204 字节，800×500），剪贴板图片 800×500；导出 PNG 无工具栏、中文渲染和位置正确；见 [company-wfhzy08-2k-screenshot-800x500.png](evidence/company-wfhzy08-2k-screenshot-800x500.png) | 通过 |
+| 区域录屏（2K 100%、硬件编码） | `--record` 拖选 `(400,300)→(1200,750)` 得到 `800×450`，`Enter` 后约 3.07 s 开始录制；`MediaTranscoder prepared: hardware=True, fallback=False, video=H264 800x450@30 4000000bps, audio=AAC 48kHz stereo 192k`；录制约 6.0 s 后 `--stop` 保存 `Recording_20261231_184044_953.mp4`（3,149,299 字节），`clipboard=True`、托盘提示正常；系统 Explorer 属性：800×450、30.00 fps、数据速率 4001 kbps、视频 H.264、总比特率 4194 kbps；MP4 含 `ftyp/moov/mdat/avc1/mp4a`；见 [company-wfhzy08-2k-recording-800x450.mp4](evidence/company-wfhzy08-2k-recording-800x450.mp4) | 通过 |
+| 系统声音实际录到 | 录制期间循环播放 `tests/tone.wav`；WASAPI loopback 日志 `Audio chunk=300 frames=960 sysFrames=287039 micFrames=0`（约 5.98 s）；用 NAudio MediaFoundationReader 解码 AAC 为 PCM 48 kHz 双声道，逐秒 RMS：`0.143 / 0.2589 / 0.2589 / 0.259 / 0.2589 / 0.2507`，峰值 `0.3677`，确认真实录到系统播放音而非静音数据包 | 通过 |
+| 成片可播放与抽帧检查 | WPF `MediaPlayer` 打开成片：`opened=True failed= duration=00:00:06 vw=800 vh=450 hasAudio=True hasVideo=True`，播放 1.5 s 后 `Position=1.48s`；WFHZY08 无 ffmpeg，用 MediaPlayer 渲染第 2 秒帧保存 [company-wfhzy08-2k-recording-frame.png](evidence/company-wfhzy08-2k-recording-frame.png)，画面为选区内容，无录制控制条 / 选区边框 | 通过 |
+| 全局快捷键 | 用 `keybd_event` 发送 `Alt+Shift+R` → 覆盖层打开（`mode=RecordRegion`），`Esc` 取消；发送 `Alt+Shift+S` → 覆盖层打开（`mode=Screenshot`），`Esc` 取消；再次 `Alt+Shift+R` 框选后 `Enter` 进入倒计时并录制，再按 `Alt+Shift+R` 成功停止，保存 `Recording_20261231_184221_515.mp4`（753,512 字节，1.4 s，`hardware=True fallback=False`，`clipboard=True`，托盘提示正常），停止后无覆盖层残留，进程 `responding=True` | 通过 |
+| 设置窗口与配置 | `--settings` 打开 `CaptureSMX 设置`，UIA 点击「保存并应用」后窗口关闭并生成 `%LOCALAPPDATA%\CaptureSMX\settings.json`，内容为默认值：`Alt+Shift+S` / `Alt+Shift+R`、`DefaultFps=30`、`RecordSystemAudio=true`、`ShowPointer=true`、`AutoStart=false`、`MicrophoneDeviceId=""` | 通过 |
+| 覆盖层退出 / 进程稳定性 | 全部自动化结束后无常驻覆盖层 / 设置窗口，`CaptureSMX` 托盘进程存活且响应；日志无 ERROR / 未处理异常 | 通过 |
+
+> 说明：WFHZY08 上的旧版批量分进程自动化曾出现标注数量异常（`annotations=30`）以及覆盖层停留期间被外部输入触发录屏的现象；改用单进程、全流程一气呵成的 `tests/wfh-unified-check.ps1`、`tests/wfh-record-check.ps1`、`tests/wfh-hotkey-check.ps1` 后结果稳定可复现。该组测试脚本引用了 WFHZY08 的绝对路径，作为本机回归脚本保留。WFHZY08 工程副本只包含本节新增的公司机证据，其余 2.1–2.8 的证据文件位于 SMX-家用 `E:\Projects\capture-smx\docs\evidence`。
+
+### 2.10 SMX-家用源码同步 + 4K 200% 回归（2026-12-31 晚）
+
+- 从 WFHZY08 打包最新工程（`capture-smx-src-20261231.zip`，2,167,278 字节，51 项，含 2.9 文档、`tests/wfh-*.ps1`、公司机 4 项证据）复制回 SMX-家用 `E:\Projects\capture-smx`；本地 `.gitignore`、`dist` 与既有证据保留，源码与 WFHZY08 保持一致。
+- 家用本机执行 `build.ps1 -Deploy -StopRunning -Run` 构建并重新部署成功：`CaptureSMX.exe` 0.1.0（200,192 字节，SHA-256 `23DA743ADBF6928B2EB9E053A12EE0FD3687FA04D671B6FE0E24425284C1FA7B`）、`CaptureSMX.dll`（244,736 字节，SHA-256 `4228E3B1E37B61D95C24925DED61EDDA70262AB46A569CFFC6886D4DE88441F0`）；新托盘进程启动并成功注册 `Alt+Shift+S` / `Alt+Shift+R`。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 统一框选 + QQ 风格标注（4K 200%） | `--screenshot`：`Capture overlay ready: mode=Screenshot virtual=(0,0,3840,2400) windowDip=1920.0x1200.0 dpiScale=2.00`；物理拖动 `(400,300)→(1200,800)` 得到 `800×500`，工具栏完整；鼠标点击颜色/工具，画矩形、直线、箭头、高亮、序号 1/2，文字粘贴「家用 4K 200% 统一框选测试」；日志 `Screenshot composed: selection=(400,300,800,500) annotations=7`，保存 `Screenshot_20261231_184815_103.png`（133,243 字节，800×500），剪贴板图片 800×500；见 [home-4k200-unified.png](evidence/home-4k200-unified.png)、[home-4k200-screenshot-800x500.png](evidence/home-4k200-screenshot-800x500.png) | 通过 |
+| 区域录屏（4K 200%、800×450@30） | `--record` 拖选 `(400,300)→(1200,750)` 得到 `800×450`；倒计时 `Countdown started 18:48:35.740` → `Starting recording 18:48:38.749`（3.01 s）；硬件准备再次返回 `HRESULT=0xC00D6D60`，`MediaTranscoder prepared: hardware=False, fallback=True, video=H264 800x450@30 4000000bps, audio=AAC 48kHz stereo 192k`；录制约 6.3 s 后 `--stop` 保存 `Recording_20261231_184838_749.mp4`（270,762 字节）；`ffprobe`：H.264 800×450、30/1 fps、190 帧，AAC 48 kHz 双声道、格式时长 6.50 s；`clipboard=True`、托盘提示正常；见 [home-4k200-recording-800x450.mp4](evidence/home-4k200-recording-800x450.mp4) | 通过 |
+| 系统声音与成片画面 | 录制中播放 `tests/tone.wav`；`ffmpeg volumedetect`：`mean_volume: -12.5 dB`、`max_volume: -8.2 dB`；日志音频块 sysFrames 递增至 262,079（约 5.46 s），停止时按音频尾部补静音对齐；第 2 秒抽帧见 [home-4k200-recording-frame.png](evidence/home-4k200-recording-frame.png)，画面为选区内容，无录制控制条 / 选区边框；剪贴板文本为成片完整路径 | 通过 |
+| 全局快捷键（重启后） | `Alt+Shift+R` 打开 `mode=RecordRegion` 覆盖层，`Esc` 取消；`Alt+Shift+S` 打开 `mode=Screenshot` 覆盖层，`Esc` 取消；再由 `Alt+Shift+R` 打开并拖选 `(500,350)→(1100,700)` 得到 `600×350`，`Enter` 后 3.02 s 开始录制，再按 `Alt+Shift+R` 停止，保存 `Recording_20261231_184912_902.mp4`（8,470 字节，2.1 s，软件回退）；托盘提示正常、无覆盖层残留、进程 `responding=True` | 通过 |
+
+> 说明：家用上首次自动化使用 60/50 ms 快速鼠标注入时，选区起点落在第一次移动采样点（800×500 变成 720×450）；把测试脚本鼠标移动/按下等待调到 90 ms 后坐标精确复原为 `(400,300,800,500)`，系测试输入时序问题，应用自身坐标换算正确。`tests/home-unified-check.ps1`、`tests/home-record-check.ps1` 为本机回归脚本。
+
+### 2.11 交互增强：序号+文字 / 倒计时保留选区 / 录制范围框 / 左下角悬浮预览（2026-12-31 晚）
+
+新增设置 `NumberLabelEnabled`（默认 true）与 `ShowPreviewAfterCapture`（默认 true）；工具栏增加「序号+字」快捷开关；新增 `CapturePreviewWindow`、`RecordingFrameWindow`；区域录屏的 3 秒倒计时移入框选覆盖层内完成。重新构建部署本机：`CaptureSMX.exe` 200,192 字节（SHA-256 `23DA743ADBF6928B2EB9E053A12EE0FD3687FA04D671B6FE0E24425284C1FA7B`），`CaptureSMX.dll` 265,728 字节（SHA-256 `2ED96E7FE08C6811DFB896395E0134D87125F36F2D46D2086973D87C204D994C`），进程 pid 7076 正常响应。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 序号附带文字（可选项） | 4K 200% `--screenshot` 物理拖动 `(400,300)→(1200,800)` 精确得到 `800×500`；点击「序号」后点画布 `(600,420)`，UIA 焦点落到 `NumberLabelEditor`（rect `644,386,300×68`），粘贴「流程说明」后 `Enter`；再点 `(600,520)` 输入「第二步」`Enter`；再点 `(600,660)` 按 `Esc` 取消文字但保留序号 3；切回选择工具后日志 `Screenshot composed: selection=(400,300,800,500) annotations=3`，保存 `Screenshot_20261231_190224_163.png`（125,749 字节，800×500），剪贴板图片 800×500；导出图中 1 右侧「流程说明」、2 右侧「第二步」、3 只有编号，颜色/字号与当前设置一致；见 [home-number-label-editing.png](evidence/home-number-label-editing.png)、[home-number-label-overlay.png](evidence/home-number-label-overlay.png)、[home-number-label-screenshot.png](evidence/home-number-label-screenshot.png) | 通过 |
+| 工具栏 / 设置开关 | 工具栏「序号+字」Toggle 存在，鼠标点击从 On 切到 Off 后，再点序号不会弹出输入框（`NumberLabelEditor` 宽 0）；`--settings` 中 `NumberLabelToggle` / `PreviewToggle` 均存在且为 On，点击「保存并应用」后 `settings.json` 写入 `"NumberLabelEnabled": true`、`"ShowPreviewAfterCapture": true`，日志记录 `numberLabel=True preview=True`；见 [home-settings-options.png](evidence/home-settings-options.png) | 通过 |
+| 点击「● 录屏」保留选区倒计时 | 在截图入口框选 `800×450` 后用鼠标点击工具栏「● 录屏」：日志 `Record action chosen ... region=(400,300,800,450)`、`Recording countdown started in overlay: seconds=3`；0.65 秒后覆盖层仍在，画面保留冻结屏幕、选区外变暗、蓝色选区边框和「● 录制倒计时 3 秒 · 800 × 450 · Esc 取消」徽标；见 [home-countdown-overlay.png](evidence/home-countdown-overlay.png)；随后 `Recording countdown tick: remaining=2`，倒计时结束覆盖层关闭并立即录制 | 通过 |
+| 倒计时取消 | `--record` 框选 `600×350` 后 `Enter` 进入倒计时（`overlay_in_countdown=True`），按 `Esc` 后覆盖层关闭、无录制窗口、无新 MP4（`new_recording_files=0`），日志 `Recording countdown cancelled in overlay` → `Capture overlay cancelled` | 通过 |
+| 录制中范围反馈 | 开始录制后 UIA 窗口 `CaptureSMX 录制中` 存在，rect `1488,52,864×124`，其中 `RecordingRegionText = 800 × 450`；`CaptureSMX 录制范围` 窗口存在，rect `394,294,812×462`（即选区 `400,300,800×450` 四周外扩 6 像素），日志 `Recording frame shown ... click-through and excluded from capture`；停止后两个窗口均消失 | 通过 |
+| 录制成片 / 系统声音 | 点击录制条「停止并保存」按钮：成片 `Recording_20261231_185958_769.mp4`（247,698 字节）；`ffprobe`：H.264 800×450、30/1 fps、174 帧，AAC 48 kHz 双声道、281 帧，格式时长 6.02 s；硬件再次返回 `0xC00D6D60` 走软件回退；`tone.wav` 的 `volumedetect` 为 `mean_volume: -12.2 dB` / `max_volume: -8.7 dB`；第 2 秒抽帧 [home-feature-recording-frame.png](evidence/home-feature-recording-frame.png) 确认画面中无蓝色范围框、无录制控制条；成片副本 [home-feature-recording.mp4](evidence/home-feature-recording.mp4) | 通过 |
+| 悬浮预览（截图） | 截图保存后 `CaptureSMX 预览` 窗口出现在主屏左下 `36,1824,600×460`（200% 下 18 DIP 边距）；缩略图显示带标注的导出图，左上角徽标 `800 × 500`，标题为文件名，下方提示「按住图片拖拽，单击再次复制」；单击缩略图后 UIA `PreviewHintText=已复制图片到剪贴板 ✓`；调用关闭后窗口消失；见 [home-preview-screenshot.png](evidence/home-preview-screenshot.png) | 通过 |
+| 悬浮预览（录屏） | 录屏保存后预览小窗出现在同一位置：时长徽标 `00:06`、`MP4 录屏` 卡片、标题文件名、提示 `6.0s · 0.2 MB · 拖拽到其他程序，双击播放`；见 [home-preview-video.png](evidence/home-preview-video.png) | 通过 |
+| 从预览小窗拖拽文件 | 启动 WinForms DropTarget 窗口（rect `1800,950,520×300`），用鼠标从预览缩略图 `(336,1974)` 拖动到目标中心 `(2060,1100)`；目标 `DragDrop` 收到 `FileDrop` 文件路径、`BITMAP=YES`、`TEXT=路径`；CaptureSMX 日志 `Preview drag completed: ...Screenshot_20261231_190115_259.png`；测试后关闭预览成功 | 通过 |
+
+> 本组新增测试脚本：`tests/home-feature-number-preview.ps1`、`home-feature-record-feedback.ps1`、`home-feature-preview-drag.ps1`、`drop-target.ps1`、`home-feature-options.ps1`、`home-feature-countdown-cancel.ps1`。测试期间无未处理异常；日志中的 `0xC00D6D60` 为家用机预期的硬件编码不可用回退。
+
+### 2.12 工程与交付文件
+
+| 检查 | 结果 |
+| --- | --- |
+| 源码工程 | `E:\Projects\capture-smx`，未修改 `E:\Projects\hub-smx` 任何文件 |
+| 构建脚本 | `build.ps1`（发布 + 可选部署/停止/启动）、`install.ps1`（发布 + 部署 + 文档 + 开始菜单快捷方式） |
+| 可运行程序 | `E:\Program Files\CaptureSMX\CaptureSMX.exe`（0.1.0，未签名，200,192 字节，SHA-256 `23DA743ADBF6928B2EB9E053A12EE0FD3687FA04D671B6FE0E24425284C1FA7B`）；`CaptureSMX.dll` 当前家用构建（含 2.11 功能）265,728 字节 / SHA-256 `2ED96E7FE08C6811DFB896395E0134D87125F36F2D46D2086973D87C204D994C`；2.10 同步时旧构建 244,736 字节 / `4228E3B1E37B61D95C24925DED61EDDA70262AB46A569CFFC6886D4DE88441F0`；WFHZY08 尚未同步 2.11 新功能，仍为旧同源构建 243,712 字节 / `955B0261BFB400F3663FD58B06A9F443A4B7A2F3F631D0933ED83DB36CDFE9D4`；两机 PE subsystem=2（Windows GUI） |
+| 配置文件 | `%LOCALAPPDATA%\CaptureSMX\settings.json` |
+| 说明文档 | `README.md`、`THIRD-PARTY-NOTICES.md`、`docs/TEST-RESULTS.md` |
+| 测试证据 | `docs/evidence/`（覆盖层、设置窗口、导出 PNG、录屏 MP4、抽帧图） |
+| 版本约定 | 保持 `0.1.0`；未打 git tag、未创建 GitHub Release、未 push |
+
+### 2.13 录制气泡（暂停 / 终止）/ 录屏缩略图 / 拖拽复制与 Shift 移动 / 预览 UI 修复（2027-01-01）
+
+本轮变更：移除顶部 `RecordingBarWindow` 的显示，改用主显示器右下角（任务栏托盘上方）HubSMX 风格深色胶囊气泡 `RecordingBubbleWindow`（`REC`/`已暂停`、`mm:ss`、暂停/继续按钮、红色「终止」按钮，WDA 排除捕获）；`ScreenRecorder` 增加真正的时间轴暂停/继续；录屏预览用 WPF `MediaPlayer` 抽帧生成缩略图；预览拖拽改为 `Copy | Move` 并附带 `Preferred DropEffect=Copy`；预览小窗改为固定宽度 + 自适应高度并重新排布元素。测试机 SMX-家用：单显示器 3840×2400、缩放 200%（日志 `dpiScale=2.00`）。家用机硬件编码仍按预期返回 `0xC00D6D60` 并自动回退软件 H.264。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 录制中不再显示顶部计时条 | 点击「● 录屏」后 UIA 查找 `CaptureSMX 录制气泡` 成功，旧窗口 `CaptureSMX 录制中` 不存在；气泡 rect `3244,2188,572×108`（200% 下 286×54 DIP，位于任务栏右上方），`CaptureSMX 录制范围` 蓝色范围框仍在（rect `394,294,812×462`） | 通过 |
+| 气泡样式与暂停/继续/终止 | 通过仅测试用环境变量 `CAPTURESMX_BUBBLE_VISUAL_TEST=1` 临时关闭气泡排除捕获后抓屏核对：录制态为深蓝黑圆角胶囊、红点 `REC`、白色 `00:01`、暂停图标按钮、红色「终止」按钮（[home-bubble-visual-recording.png](evidence/home-bubble-visual-recording.png)）；点击暂停后状态变 `已暂停`、计时变琥珀色并冻结、暂停图标变播放图标（[home-bubble-visual-paused.png](evidence/home-bubble-visual-paused.png)）；UIA 各子控件 rect 均在气泡窗口内；正常启动不设置该环境变量，日志记录 `excluded from capture via WDA_EXCLUDEFROMCAPTURE`。鼠标点击暂停/继续/终止均生效 | 通过 |
+| 暂停时间轴（静音桌面） | 区域 `800×450@30` 录制中点击暂停约 2.6 s：`elapsed_paused_1=00:01`、等待 1.6 s 后仍 `00:02/00:01` 冻结（状态 `已暂停`），恢复后继续计时；日志 `Recording paused: elapsed=2.0s` → `Recording resumed: elapsed=2.0s paused=2.6s` → `Recording timeline resumed: shift=2.62s`；停止时 `elapsed=4.6s`，成片 `Recording_20270101_031719_044.mp4`（125,073 字节）`ffprobe`：H.264 800×450、30/1 fps、137 帧，AAC 48 kHz 双声道，格式时长 **4.65 s**（暂停 2.6 s 未计入）；日志 `timeline=4.6s elapsed=4.6s videoSamples=239 lastVideo=4.60s`，无「编码速度不足」警告；见 [home-feature-bubble-pause.mp4](evidence/home-feature-bubble-pause.mp4)、[home-feature-bubble-pause-frame.png](evidence/home-feature-bubble-pause-frame.png) | 通过 |
+| 暂停时间轴（系统声音） | 录制中循环播放 `tests/tone.wav`，同样暂停 2.6 s：活动录制 4.4 s，成片 `Recording_20270101_031748_359.mp4`（119,693 字节），H.264 800×450 30/1、132 帧，AAC 208 帧，格式时长 4.47 s；`volumedetect` mean `-12.4 dB` / max `-7.8 dB`，前段（0.5–1.5 s）与恢复后（3.0–4.0 s）均检测到 real tone（mean `-11.7 dB`）；见 [home-feature-bubble-pause-tone.mp4](evidence/home-feature-bubble-pause-tone.mp4)、[home-feature-bubble-pause-tone-frame.png](evidence/home-feature-bubble-pause-tone-frame.png) | 通过 |
+| 静音桌面音频修复 | 发现并修复：系统声音开启但桌面静音（WASAPI loopback 无数据）时原实现会等待音频数据并导致 MediaTranscoder 视频取样被拖慢、成片时长异常（曾出现活动 4.6–5.6 s 成片 6.4–7.0 s 及「编码速度不足」）；改为静音时立即返回 20 ms 静音块 + `MediaStreamSourceSampleRequest` 异步 Deferral 实时节流 + 不再阻塞音频请求。复测 5.6 s 静音录制：成片 `Recording_20270101_031659_616.mp4` 151,733 字节，H.264 800×450 30/1、169 帧，AAC 48 kHz 双声道 267 帧，格式时长 5.73 s，日志 `videoSamples=299 lastVideo=5.68s lastAudio=5.68s`，无警告；有系统声音（tone）录制 5.6 s 成片 5.67 s，AAC mean `-12.4 dB` | 通过 |
+| 气泡不进入成片 | 框选包含右下角气泡位置的区域 `(3080,2090)-(3830,2310)`（750×220，覆盖气泡 `3244,2188,572×108`）开始录制 3 s，气泡在录制期间显示并被点击终止；成片 `home-bubble-exclude.mp4`（91,365 字节，H.264 750×220、30 帧/秒、90 帧，AAC 143 帧，3.08 s），第 1.5 秒抽帧 [home-bubble-exclude-frame.png](evidence/home-bubble-exclude-frame.png) 中只有桌面背景，无气泡/暂停/终止按钮；日志 `WDA_EXCLUDEFROMCAPTURE`；范围框同样不进入画面 | 通过 |
+| 录屏预览缩略图 | 录屏保存后日志 `Video thumbnail rendered: 640x360`（另一次 640x401）；预览窗显示真实成片画面缩略图 + 左上时长徽标 `00:04` + 左下「拖拽 · Shift 移动」提示 + 右下播放小图标；`MediaPlayer` 取帧后关闭释放句柄；见 [home-preview-video-thumb.png](evidence/home-preview-video-thumb.png)、[home-preview-video-thumb-screen.png](evidence/home-preview-video-thumb-screen.png) | 通过 |
+| 预览 UI 不越界 | 新布局 `Width=324` + `SizeToContent=Height`（外层 10 margin，缩略图 158，底栏 Auto）；4K 200% 下预览窗 rect `36,1813,648×471`（324×235.5 DIP）；UIA 枚举 `PreviewThumbImage`、`BadgeText`、`DragHint`、`PreviewCloseButton`、`TitleText`、`PreviewHintText` 全部 `inside=True`；截图核对卡片、关闭按钮、标题、提示均在圆角窗口内；见 [home-preview-screenshot-new.png](evidence/home-preview-screenshot-new.png) | 通过 |
+| 正常拖拽 = 复制 | WinForms DropTarget（`tests/drop-target-move.ps1`，rect `1500,620,520×300`）接收：`effect=Copy keystate=0`，`source_exists_after=True dest_exists_after=True`；CaptureSMX 日志 `Preview drag completed (Copy)`；预览状态 `已拖出文件（复制）✓` | 通过 |
+| 拖拽中按 Shift = 移动 | 从预览缩略图拖到目标窗口，途中按下 Shift：DropTarget 收到 `effect=Move keystate=4`，`source_exists_after=False dest_exists_after=True`；CaptureSMX 日志 `Preview drag completed (Move)`，预览底部提示 `已移动文件 ✓`；`tests/home-feature-preview-shift.ps1` 在 4K 200% 复测通过 | 通过 |
+| 真实资源管理器复测 | 新建空目录 `E:\Temp\capture-smx-explorer-test` 打开 Explorer 窗口：先将新截图 `Screenshot_20270101_032254_520.png` 用 Shift 拖入空目录 → 目录中存在、原文件消失（`move_folder_has_A=True orig_A_exists_after_move=False`）；再生成新截图 `Screenshot_20270101_032305_189.png` 普通拖入 → 目录中存在、原文件保留（`copy_folder_has_B=True orig_B_exists_after_copy=True`）；日志分别 `Preview drag completed (Move)` / `(Copy)`；见 [tests/explorer-drop-test.ps1](../tests/explorer-drop-test.ps1) | 通过 |
+| 停止后清理与稳定性 | 点击气泡「终止」后气泡与范围框都关闭，预览出现，无覆盖层残留；托盘提示 `录屏已保存，文件路径已复制到剪贴板`；进程响应正常；英文/中文测试脚本及 Explorer 测试结束后均清理测试窗口/文件 | 通过 |
+
+> 本轮新增测试脚本：`tests/home-feature-bubble-pause.ps1`（`tone` 参数测试系统声音）、`tests/home-bubble-visual.ps1`、`tests/home-bubble-visual-screen.ps1`、`tests/home-quick-record.ps1`、`tests/home-bubble-exclude.ps1`、`tests/home-preview-layout.ps1`、`tests/home-feature-preview-shift.ps1`、`tests/drop-target-move.ps1`、`tests/explorer-drop-test.ps1`。构建部署产物：`CaptureSMX.exe` 361,984 字节 / SHA-256 `BFABB259D7669DB3810684EDD77717562B978568B9DDD47A19FBDC2C1F7D8384`（未改），`CaptureSMX.dll` 477,184 字节 / SHA-256 `7B4AB1E0DB8FAD042585F98CF53F1FB1CC3C611F7032883E308FB587D744750C`；版本保持 0.1.0，未修改 `E:\Projects\hub-smx`。
+
+### 2.14 序号引线 + 二次拖动文字框（2027-01-01）
+
+本轮变更：序号（开启「序号+字」）改为两步布局：第一次左键在画面上落下序号圆标后进入拉线状态，鼠标移动时从圆标边缘向光标自动拉出同色引线（末端带圆点，超出选区贴边）；第二次左键确定引线终点并在该处弹出文字输入框；输入框改为 `NumberLabelBox`（左侧 `⋮⋮` 拖动手柄 + 文字输入框 `NumberLabelEditor`），按住手柄可在当前截图覆盖层内二次拖动精调位置，引线末端随文字框实时移动并始终限制在选区内；拖动结束后自动回到输入框继续输入。提交后序号圆标 + 引线 + 深色圆角文字底框按拖动后的位置合成到成片；关闭「序号+字」时仍只打圆标；拉线阶段 `Esc` 只取消本次引线与文字框并保留序号圆标，再按 `Esc` 才退出截图。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 单击序号只落圆标，不立即弹输入框 | 4K 200% 选区 `(400,300,800×500)`、序号工具单击 `(600,420)` 后：UIA 树中无 `NumberLabelEditor`（`after_first_click_editor=False`、`after_move_editor=not_in_tree`），焦点为空；覆盖层截图 [home-number-leader-preview.png](evidence/home-number-leader-preview.png) 显示红色圆标 `1` 与从圆标边缘拉向鼠标 `(900,500)` 的红色引线和末端圆点，没有文字框 | 通过 |
+| 第二次左键定引线终点后弹出输入框 | 鼠标移到 `(900,500)` 后左键单击：焦点 `FocusedElement.AutomationId=NumberLabelEditor`；输入框 rect `907,469,290×62`（即 145×31 DIP，贴近点击锚点并按选区右边界回夹）；见 [home-number-leader-editing.png](evidence/home-number-leader-editing.png) | 通过 |
+| 输入框左侧手柄二次拖动精调 | 按住文字框左侧 `22 DIP` 手柄（物理中心 `885,500`）从 `(885,500)` 拖到 `(785,660)`：输入框 rect 由 `907,469` 变为 `807,629`，`dx=-100 dy=+160` 物理像素（`-50 +80 DIP`，与 200% 缩放一致）；拖动后焦点仍在 `NumberLabelEditor`，引线末端跟随到文字框左侧锚点；见 [home-number-leader-dragged.png](evidence/home-number-leader-dragged.png) | 通过 |
+| 拖动后继续输入并提交 | 拖完自动聚焦输入框，粘贴「流程说明」后见 [home-number-leader-typed.png](evidence/home-number-leader-typed.png)；`Enter` 提交后 `NumberLabelEditor` 从 UIA 树消失（`editor_after_commit=False`），成图在拖动后的位置渲染红色文字「流程说明」+ 引线 + 圆点 | 通过 |
+| 拉线阶段 Esc 只取消引线保留圆标 | 提交 #1 后清零状态再次点击序号工具：单击 `(600,600)` 落圆标 #2，移动到 `(820,660)` 形成引线，按 `Esc`：覆盖层仍打开（`overlay_after_esc_still_open=True`），输入框未出现（`editor_after_esc=not_in_tree`），圆标 #2 保留且没有残留引线；见 [home-number-leader-committed.png](evidence/home-number-leader-committed.png) | 通过 |
+| 成图坐标与所见即所得 | 截图保存 `Screenshot_20270101_034116_485.png`（17,400 字节，800×500；日志 `annotations=2`），复制到 [home-number-leader-screenshot.png](evidence/home-number-leader-screenshot.png)：圆标 1 圆心在选区相对 `(200,120)`（对应点击 `(600,420)`，4K 200% 无偏移），圆标 2 在 `(200,300)`，文字框与引线终点在拖动后的目标位置；剪贴板 `clip_img=800x500`；预览小窗正常出现 | 通过 |
+| 回归 | 序号+字关闭路径仍走原逻辑只打圆标（`AddNumber` 仅在 `_numberLabelEnabled` 时进入 `BeginNumberLeader`）；原二维/箭头/画笔/文字/马赛克代码未改动；`build.ps1 -Deploy -StopRunning -Run` 构建部署成功，进程响应正常 | 通过 |
+
+> 本轮新增/更新测试脚本：`tests/home-feature-number-leader.ps1`（新流程全链路 + 拖动 + Esc）；同步更新 `tests/home-feature-number-preview.ps1` 以适配两步流程。新增证据：`home-number-leader-preview.png`、`home-number-leader-editing.png`、`home-number-leader-dragged.png`、`home-number-leader-typed.png`、`home-number-leader-committed.png`、`home-number-leader-screenshot.png`（均位于 `docs/evidence`）。版本保持 0.1.0，未修改 `E:\Projects\hub-smx`。
+
+### 2.15 标注二次编辑 + 工具栏切换 Lucide 图标（2027-01-01）
+
+本轮变更：① 新增选择工具下的标注二次编辑：`Annotation` 不再画完定死，继续绘制其他内容后仍可选中之前的标注进行移动、缩放 / 端点调整、改文字、删除、应用颜色与大小；② 工具栏 10 个工具改为纯图标（不再使用中文文字按钮，ToolTip 与 UIA Name 保留中文名和快捷键），图标取自开源 Lucide Icons v1.98.0（ISC，`square`/`circle`/`arrow-up-right`/`type` 含 Feather MIT 声明），原始 SVG 与 LICENSE 保存在 `docs/icons-source/lucide/`，声明同步写入 `THIRD-PARTY-NOTICES.md`；③ 工具顺序调整为「选择、矩形、椭圆、直线、箭头、画笔、文字、序号、高亮、马赛克」，高亮位于马赛克左侧。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 工具栏图标顺序与来源 | UIA 枚举 10 个工具 RadioButton：选择 / 矩形 / 椭圆 / 直线 / 箭头 / 画笔 / 文字 / 序号 / 高亮 / 马赛克，物理 rect 从 `416,832,76×68` 起步进 80（200% 下 38×34 DIP），高亮在 `1056,832`、马赛克在 `1136,832`；截图 [home-icons-toolbar.png](evidence/home-icons-toolbar.png) 显示矢量线条图标、选中箭头为蓝底白图标；图标全部来自 Lucide SVG 路径转换（无 AI 自绘） | 通过 |
+| 画完别的内容后仍可回头选中编辑 | 在 4K 200% 选区 `(400,300,800×500)` 内依次画出矩形 / 椭圆 / 直线 / 箭头 / 画笔 / 高亮 / 文字 / 序号+文字 / 马赛克共 9 个标注（[home-edit-annotations-before.png](evidence/home-edit-annotations-before.png)）后，切回「选择」工具单击矩形内部选中并拖动 `(580,440)→(600,455)`：矩形整体右移 20、下移 15（[home-edit-rect-moved.png](evidence/home-edit-rect-moved.png)）；再拖动右下角手柄 `(700,515)→(740,545)` 放大（[home-edit-rect-resized.png](evidence/home-edit-rect-resized.png)） | 通过 |
+| 选中标注应用颜色 / 大小 | 矩形选中状态下点击蓝色色块与「粗」：矩形由红色细线变为蓝色粗线；同一采样点 `(560,395)` 像素由 `#FF5A5A` 变为 `#57A9FF`，线宽由 6 变为 9 物理像素；见 [home-edit-rect-styled.png](evidence/home-edit-rect-styled.png) | 通过 |
+| 双击文字二次编辑 + Esc 恢复 + 拖动移动 | 双击文字 `(820,455)` 打开 `TextEditor`（rect `754,429,440×74`）；改为「新文字」提交后成图更新（[home-edit-text-edited.png](evidence/home-edit-text-edited.png)）；再次双击并输入「放弃放弃」按 `Esc`：覆盖层保持打开，文字仍为「新文字」（[home-edit-text-cancelled.png](evidence/home-edit-text-cancelled.png)）；随后拖动文字主体 `(820,455)→(780,490)` 文字整体移动（[home-edit-text-moved.png](evidence/home-edit-text-moved.png)） | 通过 |
+| 双击序号二次编辑 + 拖动文字框 | 双击序号圆标 `(560,720)` 打开 `NumberLabelBox`，UIA `NumberLabelEditor` 回显原值 `说明A`（rect `855,679,290×62`）；改为「改后备注」提交后更新（[home-edit-number-edited.png](evidence/home-edit-number-edited.png)）；拖动文字框 `(882,710)→(840,760)` 后文字框与引线终点一起移动到新位置并保持圈内（[home-edit-number-moved.png](evidence/home-edit-number-moved.png)） | 通过 |
+| 直线 / 箭头端点与画笔缩放 | 箭头拖动终点手柄 `(1080,590)→(1080,630)` 箭头方向与长度随之改变（[home-edit-arrow-endpoint.png](evidence/home-edit-arrow-endpoint.png)）；直线拖动终点手柄 `(660,580)→(720,620)` 通过（[home-edit-line-endpoint.png](evidence/home-edit-line-endpoint.png)）；画笔选中后拖右下角手柄 `(600,650)→(660,680)` 笔迹按包围盒等比放大（[home-edit-pen-scaled.png](evidence/home-edit-pen-scaled.png)） | 通过 |
+| 删除选中标注 | 选择椭圆并确认选中后按 `Delete`：椭圆消失并退出选中状态（[home-edit-ellipse-deleted.png](evidence/home-edit-ellipse-deleted.png)）；最终成图日志 `annotations=8`（原 9 个减去被删椭圆） | 通过 |
+| 最终合成与回归 | `Enter` 导出 `Screenshot_20270101_035434_087.png`（20,206 字节，800×500，日志 `annotations=8`），复制到 [home-edit-final.png](evidence/home-edit-final.png)，全部编辑后的位置 / 改字 / 删除 / 颜色粗细均保留，选中框与手柄不进入成图；原有 `home-feature-number-leader.ps1` 回归通过（首次单击不弹框、第二次单击焦点 `NumberLabelEditor`、手柄拖动 `dx=-100 dy=160`、Esc 保留圆标、成图 `annotations=2`） | 通过 |
+
+> 本轮新增测试脚本：`tests/home-toolbar-icons-check.ps1`（工具栏图标 / UIA 名称与顺序检查）、`tests/home-feature-annotation-edit.ps1`（9 种标注绘制 + 移动 / 缩放 / 改字 / 取消 / 拖动 / 端点 / 删除 / 最终成图全链路）。本轮部署产物：`CaptureSMX.dll` 492,032 字节 / SHA-256 `B9010BBE81C040FB20D650F0421E7E296179477406FBF0EAEC9292A9B79CD5E0`，`CaptureSMX.exe` 361,984 字节 / SHA-256 `BFABB259D7669DB3810684EDD77717562B978568B9DDD47A19FBDC2C1F7D8384`（未变）；版本保持 0.1.0，未修改 `E:\Projects\hub-smx`。
+
+## 3. 尚未解决的问题 / 限制
+
+1. **硬件编码取决于机器环境**：SMX-家用上 `HardwareAccelerationEnabled=true` 准备阶段返回 `0xC00D6D60`，CaptureSMX 自动回退到 Windows 自带软件 H.264 编码器并记录 HRESULT；公司机 WFHZY08 上同一版本二进制同样参数准备结果为 `hardware=True, fallback=False`，已实测硬件路径成功（含统一框选版 `800×450@30` 连续 6 秒与 `592×364@30` 1.4 秒均硬件编码完成）。若目标机硬件编码不可用，则只能走软件编码。
+2. **4K 全屏软件编码性能有限**：在 SMX-家用上，软件编码 `3840×2400@30` 只能约 25 fps 消化帧，最初版本曾导致 20.1 s 实际录制只生成 15.3 s 成片。现已加入高像素率自动降帧（4K 30/60 设置自动按 15 FPS 录制，并在托盘提示 + 日志说明），实测 4K 15 FPS 时长与墙钟一致；但本机无法实现 4K 30/60 的实时软件编码。`1280×720@30/60` 实测可实时、时长完整。
+3. **音频缓冲与尾部静音**：WASAPI loopback / 麦克风在启动和停止时存在约数百毫秒到 1 秒的缓冲差异，最终实现会在停止时用静音把 AAC 音轨补齐到与视频时间轴一致（日志 `Audio tail padded with silence` 只在首块和每 25 块记录一次）。系统声音与麦克风都能录到并混音，但未做逐帧 A/V 同步仪级别校准，也暂不支持单独调节系统声音 / 麦克风增益。桌面静音时已修复为异步静音节流，不再拖慢视频取样；但系统声音中途停止/恢复时，loopback 的 ~100 ms 缓冲仍可能带来轻微延迟，未做逐帧补偿。
+4. **标注能力边界**：已支持矩形、椭圆、直线、箭头、画笔、高亮笔、多行文字、自动序号（可附右侧文字，编号+文字作为同一标注）、马赛克，8 种预设颜色与细 / 中 / 粗三档大小，以及选择工具下的二次选中、移动、8 手柄缩放、直线 / 箭头端点调整、文字与序号二次编辑、删除、对选中标注应用颜色与大小；暂不支持自定义任意颜色、马赛克块大小调节、标注旋转、多选与层级调整。
+5. **截图抓屏方式**：截图使用 GDI `CopyFromScreen` 冻结屏幕；对 DRM 保护视频或某些独占全屏 / 硬件覆盖层内容可能抓到黑屏（录屏的 WGC 路径对硬件覆盖层更友好）。
+6. **多显示器 / 混合缩放**：WFHZY08 实测了 3 显示器、100% 缩放、虚拟桌面 `(0,-715,6400,4320)` 的覆盖层与区域截图（全局选区含负 Y 偏移换算正确），2K 主屏截图 / 录屏通过。不同 DPI 缩放的混合场景（例如 4K 200% + 1080p 100%）仍未做实机验证；单显示器 4K 200% 与 100% 已实测。
+7. **录制范围与交互**：从录屏入口（`Alt+Shift+R` / `--record` / 托盘区域录屏）框选时，选区限制在起始鼠标所在的单个显示器内；从截图入口跨显示器框选后再点「● 录屏」时，会按选区中心所在显示器自动裁剪区域并在日志记录（`Record selection clipped to monitor`）。选区支持拖动、8 手柄缩放；录屏已支持暂停 / 继续（暂停时间不计入成片时间轴，暂停期间不捕获音频），但不支持分段导出、录制中修改选区或恢复后单独生成多段文件。录制气泡固定显示在主显示器右下角（任务栏托盘上方），跨多显示器时不会跟随录制所在显示器移动。
+8. **托盘菜单交互**：托盘 `NotifyIcon` 已创建并成功显示成功 / 错误气泡提示；托盘菜单项与快捷键 / CLI 共用同一处理函数，但本次自动化未逐项用鼠标点击托盘菜单（Windows 11 默认把新托盘图标收入折叠区），因此托盘菜单点击本身未像设置窗口 / 覆盖层那样做 UIA 逐项实测。
+9. **签名与 SmartScreen**：exe 未做代码签名，首次运行可能出现 SmartScreen 提示。
+10. **未做发版动作**：按约定，未改版本号、未打 tag、未创建 GitHub Release、未 push。
+11. **悬浮预览边界**：录屏预览现在会抽取首段画面生成缩略图并显示时长 / 大小信息；小窗固定显示在主显示器工作区左下角，宽度固定 324 DIP、高度自适应；拖拽数据为 `FileDrop` 文件列表 + 路径文本 + `Preferred DropEffect=Copy`，截图额外附带 `Bitmap` 图像格式；正常拖拽复制，拖拽途中按 Shift 可让 Explorer 等支持的目标执行移动，但目标程序是否接收 / 是否支持 Shift 移动取决于目标自身（QQ、微信等聊天窗口通常只接收复制，不会接受移动）。移动后原文件不存在时，预览再拖拽会提示文件已移动；没有历史列表、多选预览或批量拖拽；小窗 15 秒自动收起，鼠标移入或拖拽中暂停，设置里可关闭。
+12. **序号引线/文字框交互边界**：序号附带文字是「单击圆标 → 移动鼠标拉引线 → 再单击进入输入」；文字框在输入阶段可按住左侧 `⋮⋮` 手柄在当前选区内拖动精调；提交后可用选择工具单击选中序号，整体拖动圆标或直接拖动文字框（引线终点随文字框移动并限制在选区内），双击圆标 / 文字可再次编辑（`Esc` 恢复原文字，清空文字提交只保留圆标）；文字框宽度随内容自动变宽，过长时在框内横向滚动，不自动换行。
+
+## 4. 证据文件索引（docs/evidence）
+
+| 文件 | 内容 |
+| --- | --- |
+| `settings-window.png` | 设置窗口完整布局（4K 200%） |
+| `overlay-selection.png` | 区域选择、尺寸标签、手柄、标注工具栏 |
+| `overlay-annotated.png` | 6 种标注 + 中文文字的覆盖层截图 |
+| `screenshot-region-800x500.png` | 最终区域截图（800×500，含矩形） |
+| `screenshot-annotated-1000x600.png` | 6 种标注导出的 PNG（1000×600） |
+| `screenshot-fullscreen-3840x2400.png` | 鼠标所在屏幕的全屏截图 PNG |
+| `recording-1280x720-30fps-sysaudio.mp4` | 720p30 + 系统声音成片 |
+| `recording-1280x720-60fps-cursor-on.mp4` | 720p60 + 系统声音 + 鼠标指针成片 |
+| `recording-3840x2400-15fps-auto-downshift.mp4` | 4K 全屏、设置 30 FPS 自动降为 15 FPS 成片 |
+| `recording-frame-cursor-on.png` | 60fps 成片抽帧（鼠标指针可见） |
+| `recording-frame-cursor-off.png` | 关闭指针后的成片抽帧（鼠标指针不可见） |
+| `recording-bar-excluded-topcrop.png` | 4K 全屏成片顶部裁剪（录制控制条未进入画面） |
+| `company-wfhzy08-2k-region.png` | 公司机 WFHZY08 2K 100% 区域截图（1000×600，含矩形标注，旧版） |
+| `company-wfhzy08-2k-unified.png` | 公司机 WFHZY08 2K 100% 统一框选界面：800×500 选区 + 双行标注工具栏 |
+| `company-wfhzy08-2k-screenshot-800x500.png` | 公司机 WFHZY08 2K 100% 带标注导出 PNG：矩形 / 直线 / 箭头 / 高亮 / 序号 1、2 / 中文文字，共 7 个标注 |
+| `company-wfhzy08-2k-recording-800x450.mp4` | 公司机 WFHZY08 统一录屏入口 800×450@30 硬件编码 6.0 s 成片（H.264 + AAC 系统声音） |
+| `company-wfhzy08-2k-recording-frame.png` | 上述成片第 2 秒抽帧（无录制控制条 / 选区边框） |
+| `home-4k200-unified.png` | 家用 4K 200% 源码同步后统一框选界面：800×500 选区 + 完整双行工具栏 |
+| `home-4k200-screenshot-800x500.png` | 家用 4K 200% 带标注导出 PNG：矩形 / 直线 / 箭头 / 高亮 / 序号 1、2 / 中文文字，共 7 个标注 |
+| `home-4k200-recording-800x450.mp4` | 家用 4K 200% 统一录屏入口 800×450@30 软件回退 6.4 s 成片（H.264 + AAC 系统声音） |
+| `home-4k200-recording-frame.png` | 上述家用成片第 2 秒抽帧（无录制控制条 / 选区边框） |
+| `home-number-label-editing.png` | 序号+文字：点击序号后在编号右侧弹出文字输入框（正在输入「流程说明」） |
+| `home-number-label-overlay.png` | 序号+文字：1 流程说明、2 第二步、3 仅编号，工具栏右侧「序号+字」开关 |
+| `home-number-label-screenshot.png` | 序号+文字导出的 800×500 PNG（3 个编号，其中 2 个带右侧文字） |
+| `home-countdown-overlay.png` | 点击「● 录屏」后覆盖层保留选区边框与「录制倒计时 3 秒 · 800 × 450 · Esc 取消」徽标 |
+| `home-feature-recording.mp4` | 新版点击录制 / 停止按钮生成的 800×450@30 6.0 s 成片（无范围框 / 控制条） |
+| `home-feature-recording-frame.png` | 上述成片第 2 秒抽帧（无蓝色范围框、无录制条） |
+| `home-preview-screenshot.png` | 截图保存后左下角悬浮预览小窗（带标注缩略图 + 尺寸徽标 + 单击复制提示） |
+| `home-preview-video.png` | 录屏保存后左下角悬浮预览小窗（MP4 卡片 + 00:06 时长 + 拖拽 / 双击提示） |
+| `home-settings-options.png` | 设置窗口新增「序号附带文字」「完成后悬浮预览」开关 |
+| `overlay-unified-screenshot-mode.png` | 统一框选界面：截图入口（`完成 Enter` + `● 录屏` + 双行标注工具栏） |
+| `overlay-unified-record-mode.png` | 统一框选界面：录屏入口（`截图` + `● 开始录屏 Enter`） |
+| `overlay-unified-annot-rect.png` | 矩形标注绘制中 |
+| `overlay-unified-annotations.png` | 矩形 + 箭头 + 高亮笔 + 序号 1/2 + 文字标注 |
+| `overlay-unified-text-multiline.png` | 多行中文 / 英文文字标注 |
+| `overlay-unified-undo.png` / `overlay-unified-redo.png` | 撤销 / 重做文字标注 |
+| `overlay-unified-hotkey.png` | `Alt+Shift+S` 热键打开的框选界面 |
+| `screenshot-unified-1000x600.png` | 统一界面导出的 1000×600 PNG（6 个标注） |
+| `screenshot-unified-moved-1000x600.png` | 移动选区后导出的 1000×600 PNG（多行中文文字随选区移动） |
+| `recording-unified-1000x600.mp4` | 从截图入口点击 `● 录屏` 生成的成片（H.264 1000×600 30fps + AAC，约 6.9 s 录制） |
+| `recording-unified-frame.png` | 上述成片第 2.5 秒抽帧（画面区域与桌面一致，无工具栏 / 选区框） |
+| `home-bubble-visual-recording.png` | 录制气泡录制态：红点 REC、00:01、暂停按钮、红色「终止」（仅视觉验证时临时关闭 WDA 排除捕获） |
+| `home-bubble-visual-paused.png` | 录制气泡暂停态：琥珀色「已暂停」、冻结计时、播放图标（继续）与红色「终止」 |
+| `home-bubble-exclude.mp4` / `home-bubble-exclude-frame.png` | 包含气泡位置的区域录屏成片及抽帧：气泡与范围框均未进入画面 |
+| `home-feature-bubble-pause.mp4` / `-frame.png` | 静音桌面下暂停 2.6 s 的成片（活动 4.6 s，成片 4.65 s）及抽帧 |
+| `home-feature-bubble-pause-tone.mp4` / `-frame.png` | 播放 tone 时暂停 2.6 s 的成片（活动 4.4 s，成片 4.47 s，含系统声音）及抽帧 |
+| `home-preview-video-thumb.png` / `home-preview-video-thumb-screen.png` | 录屏预览小窗：真实视频缩略图 + 时长徽标 + 拖拽提示 + 播放小图标 + 底栏 |
+| `home-preview-screenshot-new.png` | 新版自适应高度预览小窗：截图缩略图、尺寸徽标、关闭按钮、拖拽提示与底栏均不越界 |
+| `home-number-leader-preview.png` | 序号新流程：第一次单击落圆标后，鼠标移动时的红色引线与末端圆点预览（尚无文字框） |
+| `home-number-leader-editing.png` | 第二次左键确定引线终点后，文字输入框出现在锚点处（带左侧拖动手柄） |
+| `home-number-leader-dragged.png` | 按住文字框左侧手柄二次拖动精调位置，引线终点跟随移动后的文字框 |
+| `home-number-leader-typed.png` | 拖动后自动继续输入文字「流程说明」 |
+| `home-number-leader-committed.png` | 提交后的序号引线文字 + 第二个序号圆标（拉线按 Esc 仅取消引线并保留圆标） |
+| `home-number-leader-screenshot.png` | 最终成图 800×500：圆标 + 引线 + 末端圆点 + 拖动后位置的文字框，坐标与 4K 200% 操作一致 |
+| `home-icons-toolbar.png` | 新版 Lucide 图标工具栏：选择 / 矩形 / 椭圆 / 直线 / 箭头 / 画笔 / 文字 / 序号 / 高亮 / 马赛克（高亮在马赛克左侧） |
+| `home-edit-annotations-before.png` | 画完 9 种标注后的覆盖层（矩形 / 椭圆 / 直线 / 箭头 / 画笔 / 高亮 / 文字 / 序号+文字 / 马赛克） |
+| `home-edit-rect-moved.png` / `home-edit-rect-resized.png` | 选择工具单击选中旧矩形并拖动移动、拖右下角手柄放大（带虚线选中框与 8 手柄） |
+| `home-edit-rect-styled.png` | 选中矩形后点击蓝色与「粗」：矩形变蓝加粗 |
+| `home-edit-text-edited.png` / `home-edit-text-cancelled.png` / `home-edit-text-moved.png` | 双击文字改为「新文字」；再次编辑输入后按 Esc 保持「新文字」；拖动文字主体移动 |
+| `home-edit-number-edited.png` / `home-edit-number-moved.png` | 双击序号改为「改后备注」；拖动文字框移动并带动引线终点 |
+| `home-edit-arrow-endpoint.png` / `home-edit-line-endpoint.png` / `home-edit-pen-scaled.png` | 箭头 / 直线拖动端点手柄；画笔拖手柄缩放笔迹 |
+| `home-edit-ellipse-deleted.png` | 选中椭圆按 Delete 后消失并退出选中 |
+| `home-edit-final.png` | 本轮二次编辑后的最终 800×500 成图（8 个标注，无选中框 / 手柄） |
