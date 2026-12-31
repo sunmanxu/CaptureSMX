@@ -289,6 +289,17 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 
 > 本轮新增测试脚本：`tests/home-feature-pin.ps1`（置顶按钮 / 悬停工具条 / 复制 / 另存为 / 锁定 / 移动 / 滚轮缩放锚点 / Ctrl+滚轮不透明度 / 角落等比缩放 / 右键菜单与子菜单 / 多张贴图 / Ctrl+Enter / Esc / 双击关闭全链路）。本轮部署产物：`CaptureSMX.dll` 514,560 字节 / SHA-256 `81A8A2C39F5448579C21117282071D8041D5FD57219FD2530A8CCAA54E68DDF7`，`CaptureSMX.exe` 362,496 字节 / SHA-256 `F751FD27A96E67F9F885568E862613FD8EED456E3BCE1E31AEC99B90DB64B281`；版本保持 0.1.0，未修改 `E:\Projects\hub-smx`。
 
+### 2.17 截图完成静默提示（2027-01-01）
+
+本轮变更：截图（区域截图与全屏截图）保存完成后不再调用托盘 `ShowTip` / `ShowBalloonTip`，因此不再弹出右下角托盘气泡、也不触发系统提示音；保存失败仍使用错误对话框，剪贴板复制失败改为日志警告并把左下角预览提示改成「复制到剪贴板失败 · 单击重试」；录屏完成提示保持原逻辑不变。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 区域截图完成无托盘气泡 / 音效 | 运行 `tests/home-feature-number-leader.ps1` 完成 800×500 截图：日志依次为 `Screenshot composed` → `Screenshot saved` → `Screenshot clipboard copy OK` → `Preview window shown`，保存与预览之间不再出现 `TrayTip shown`；`preview_found=True`，剪贴板 `clip_img=800x500` | 通过 |
+| 全屏截图路径代码检查 | `RunScreenshotFullAsync` 中删除托盘提示调用，保存/复制结果只写入日志并调用 `ShowScreenshotPreview(path, frame.Image, clip)`；失败仍弹出错误对话框 | 通过（代码路径；与区域截图共用静默预览函数） |
+
+> 本轮部署产物：`CaptureSMX.dll` 514,560 字节 / SHA-256 `94EE65C506912E8915C12D856E80C98237C43837B1587FE85A63F9533A14EC37`，`CaptureSMX.exe` 362,496 字节 / SHA-256 `7D6C2A8C34D49B4B1A3791DBF660DD3D7E0CE59993B8184FE4B0FB5B22DDF3CF`；版本保持 0.1.0，未打 tag / 未建 Release。
+
 ## 3. 尚未解决的问题 / 限制
 
 1. **硬件编码取决于机器环境**：SMX-家用上 `HardwareAccelerationEnabled=true` 准备阶段返回 `0xC00D6D60`，CaptureSMX 自动回退到 Windows 自带软件 H.264 编码器并记录 HRESULT；公司机 WFHZY08 上同一版本二进制同样参数准备结果为 `hardware=True, fallback=False`，已实测硬件路径成功（含统一框选版 `800×450@30` 连续 6 秒与 `592×364@30` 1.4 秒均硬件编码完成）。若目标机硬件编码不可用，则只能走软件编码。

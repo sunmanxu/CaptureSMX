@@ -242,23 +242,15 @@ namespace CaptureSMX
             string path = _screenshots.SavePng(overlay.ResultImage, _settings.Current.ScreenshotDir, out string err);
             if (path == null)
             {
-                _tray?.ShowTip("截图保存失败：" + err, System.Windows.Forms.ToolTipIcon.Error);
                 ShowError("截图保存失败", new IOException(err ?? "未知错误"));
                 return;
             }
             bool clip = ClipboardService.SetImageAndFile(overlay.ResultImage, path);
-            string name = Path.GetFileName(path);
-            if (clip)
-            {
-                _log.Info("Screenshot clipboard copy OK: " + path);
-                _tray?.ShowTip($"截图已保存并复制到剪贴板\n{name}");
-            }
-            else
-            {
-                _log.Warn("Screenshot clipboard copy failed: " + path);
-                _tray?.ShowTip($"截图已保存，但复制到剪贴板失败\n{name}", System.Windows.Forms.ToolTipIcon.Warning);
-            }
-            ShowScreenshotPreview(path, overlay.ResultImage);
+            if (clip) _log.Info("Screenshot clipboard copy OK: " + path);
+            else _log.Warn("Screenshot clipboard copy failed: " + path);
+            // Deliberately no tray balloon / system sound after screenshots: the bottom-left preview
+            // window already gives quiet visual feedback, and a right-bottom popup+sound is jarring.
+            ShowScreenshotPreview(path, overlay.ResultImage, clip);
         }
 
         void ShowPinnedImage(BitmapSource image, Rectangle region, double dpiScale)
@@ -285,12 +277,13 @@ namespace CaptureSMX
             }
         }
 
-        void ShowScreenshotPreview(string path, BitmapSource image)
+        void ShowScreenshotPreview(string path, BitmapSource image, bool copied = true)
         {
             if (image == null) return;
             int w = image.PixelWidth, h = image.PixelHeight;
+            string hint = copied ? "单击可再次复制图片" : "复制到剪贴板失败 · 单击重试";
             ShowPreviewWindow(() => new CapturePreviewWindow(path, image, false,
-                "单击可再次复制图片", $"{w} × {h}", _log));
+                hint, $"{w} × {h}", _log));
         }
 
         void ShowRecordingPreview(RecordingResult r)
@@ -355,16 +348,13 @@ namespace CaptureSMX
                     return;
                 }
                 bool clip = ClipboardService.SetImageAndFile(frame.Image, path);
-                string name = Path.GetFileName(path);
                 _log.Info($"Fullscreen screenshot: monitor={mon.DisplayLabel} path={path} clipboard={clip}");
-                _tray?.ShowTip(clip ? $"全屏截图已保存并复制到剪贴板\n{name}" : $"全屏截图已保存，但复制到剪贴板失败\n{name}",
-                    clip ? System.Windows.Forms.ToolTipIcon.Info : System.Windows.Forms.ToolTipIcon.Warning);
-                ShowScreenshotPreview(path, frame.Image);
+                if (!clip) _log.Warn("Fullscreen screenshot clipboard copy failed: " + path);
+                ShowScreenshotPreview(path, frame.Image, clip);
             }
             catch (Exception ex)
             {
                 _log.Error("全屏截图失败", ex);
-                _tray?.ShowTip("全屏截图失败：" + ex.Message, System.Windows.Forms.ToolTipIcon.Error);
                 ShowError("全屏截图失败", ex);
             }
             finally { _captureUiBusy = false; }
