@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -24,6 +25,7 @@ namespace CaptureSMX
         RecordingManager _recording;
         SettingsWindow _settingsWindow;
         CapturePreviewWindow _previewWindow;
+        readonly List<PinnedImageWindow> _pinWindows = new();
         bool _captureUiBusy;
         bool _exiting;
         string _startupHotkeyError;
@@ -208,6 +210,10 @@ namespace CaptureSMX
                 {
                     SaveOverlayScreenshot(overlay);
                 }
+                else if (overlay.Action == CaptureAction.Pin && overlay.ResultImage != null)
+                {
+                    ShowPinnedImage(overlay.ResultImage, overlay.SelectedRegion, overlay.PixelScale);
+                }
                 else if (overlay.Action == CaptureAction.Record && overlay.SelectedMonitor != null)
                 {
                     // The unified overlay already showed the 3-second countdown while keeping the
@@ -253,6 +259,30 @@ namespace CaptureSMX
                 _tray?.ShowTip($"截图已保存，但复制到剪贴板失败\n{name}", System.Windows.Forms.ToolTipIcon.Warning);
             }
             ShowScreenshotPreview(path, overlay.ResultImage);
+        }
+
+        void ShowPinnedImage(BitmapSource image, Rectangle region, double dpiScale)
+        {
+            if (image == null) return;
+            try
+            {
+                var pin = new PinnedImageWindow(image, region, dpiScale, _settings?.Current.ScreenshotDir, _log);
+                _pinWindows.Add(pin);
+                pin.Closed += (s, e) => _pinWindows.Remove(pin);
+                pin.Show();
+                try
+                {
+                    pin.Activate();
+                    pin.Dispatcher.BeginInvoke(new Action(() => { try { pin.Activate(); pin.Focus(); } catch { } }), DispatcherPriority.ApplicationIdle);
+                }
+                catch { }
+                _log.Info($"Pin created: image={image.PixelWidth}x{image.PixelHeight} region=({region.X},{region.Y},{region.Width},{region.Height})");
+            }
+            catch (Exception ex)
+            {
+                _log.Error("创建置顶贴图失败", ex);
+                ShowError("创建置顶贴图失败", ex);
+            }
         }
 
         void ShowScreenshotPreview(string path, BitmapSource image)
@@ -525,6 +555,15 @@ namespace CaptureSMX
         protected override void OnExit(ExitEventArgs e)
         {
             try { ClosePreviewWindow(); } catch { }
+            try
+            {
+                foreach (var p in _pinWindows.ToArray())
+                {
+                    try { p.Close(); } catch { }
+                }
+                _pinWindows.Clear();
+            }
+            catch { }
             _log?.Info("CaptureSMX exiting");
             try { _hotkeys?.Dispose(); } catch { }
             try { _tray?.Dispose(); } catch { }

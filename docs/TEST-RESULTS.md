@@ -268,6 +268,27 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 
 > 本轮新增测试脚本：`tests/home-toolbar-icons-check.ps1`（工具栏图标 / UIA 名称与顺序检查）、`tests/home-feature-annotation-edit.ps1`（9 种标注绘制 + 移动 / 缩放 / 改字 / 取消 / 拖动 / 端点 / 删除 / 最终成图全链路）。本轮部署产物：`CaptureSMX.dll` 492,032 字节 / SHA-256 `B9010BBE81C040FB20D650F0421E7E296179477406FBF0EAEC9292A9B79CD5E0`，`CaptureSMX.exe` 361,984 字节 / SHA-256 `BFABB259D7669DB3810684EDD77717562B978568B9DDD47A19FBDC2C1F7D8384`（未变）；版本保持 0.1.0，未修改 `E:\Projects\hub-smx`。
 
+### 2.16 截图置顶贴图 + 工具栏与界面打磨（2027-01-01）
+
+本轮变更：① 新增截图置顶贴图（Pin）：框选工具栏新增「置顶」按钮与 `Ctrl+Enter`，把当前选区（含标注）合成后直接生成无边框置顶窗口 `PinnedImageWindow`，支持多张共存、悬停工具条（复制 / 另存为 PNG / 锁定 / 关闭）、深色右键菜单（复制、另存为、锁定、不透明度预设、缩放预设、关闭）、拖动移动、8 方向等比缩放、滚轮光标锚点缩放、`Ctrl+滚轮` 不透明度、方向键微移、`Ctrl+0`/`+`/`-`、`Ctrl+C`/`Ctrl+S`、`Esc` / 双击关闭（锁定后禁双击）以及状态胶囊提示；② 框选工具栏整体收紧并重排：工具按钮 34→30 DIP 高、38→32 DIP 宽、图标 18→16 DIP，颜色与大小各自收进圆角胶囊分组，撤销 / 重做改为 Lucide 图标，工具栏相对选区水平居中；③ 马赛克图标从 `layout-grid` 换成更直观的 `grid-3x3` 3×3 网格；④ 图标源文件与 `THIRD-PARTY-NOTICES.md` 同步更新（新增 `grid-3x3`、`undo-2`、`redo-2`、`copy`、`save`、`lock`、`lock-open`、`x`）。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 新工具栏尺寸、顺序与视觉 | UIA 工具按钮 rect 由旧 `76×68` 变为 `64×60` 物理像素（200% 下 32×30 DIP），依次为选择 / 矩形 / 椭圆 / 直线 / 箭头 / 画笔 / 文字 / 序号 / 高亮 / 马赛克；颜色胶囊 8 个 `44×60`、大小胶囊 `60×56`；工具栏水平居中于选区下方；截图 [home-toolbar-polished.png](evidence/home-toolbar-polished.png) 显示紧凑图标工具栏、3×3 网格马赛克图标、图标化撤销 / 重做、分组颜色 / 大小与「取消 / 置顶 / 完成 Enter / ● 录屏」按钮 | 通过 |
+| 置顶按钮生成 1:1 贴图 | 4K 200% 选区 `(400,300,800×500)` 画红色矩形 + 文字「置顶测试」后点击 `PinButton`：覆盖层关闭（`overlay_after_pin=False`），出现标题 `CaptureSMX 置顶` 窗口，UIA rect `372,272,856×556`（内容 800×500 + 四周 28px 阴影边距，与选区坐标精确重合）；日志 `Screenshot composed: annotations=2`、`Pin created: image=800x500 region=(400,300,800,500)`；见 [home-pin-initial.png](evidence/home-pin-initial.png) | 通过 |
+| 悬停工具条 | 鼠标移入贴图后右上角出现 4 个按钮：`PinCopyButton` `954,324,52×52`、`PinSaveButton` `1006,324,52×52`、`PinLockButton` `1058,324,52×52`、`PinCloseButton` `1124,324,52×52`（26 DIP 方形，均在圆角内容内）；初始底部状态胶囊显示「已置顶 · 滚轮缩放 · 右键更多」；见 [home-pin-hover.png](evidence/home-pin-hover.png) | 通过 |
+| 复制图片 | 点击工具栏复制按钮：剪贴板 `GetImage()` 得到 `800×500` 图像，状态胶囊变为「已复制到剪贴板 ✓」，日志 `Pin copy image: ok`；见 [home-pin-copied.png](evidence/home-pin-copied.png) | 通过 |
+| 另存为 PNG | 按 `Ctrl+S` 打开另存为对话框并按 `Enter` 使用默认文件名：生成 `CaptureSMX_Pin_20270101_041803.png`（95,698 字节，800×500），状态「已另存为 PNG ✓」，日志 `Pin saved: ... (95698 bytes)`；测试文件验证后已清理 | 通过 |
+| 锁定位置与尺寸 | 点击锁按钮后状态 `已锁定位置与尺寸`，拖动内容 `(620,470)→(720,520)` 窗口位移 `dx=0 dy=0`；解锁后再拖动 `dx=100 dy=50` 正常移动（见 [home-pin-moved.png](evidence/home-pin-moved.png)） | 通过 |
+| 滚轮光标锚点缩放 | 光标位于贴图中心 `(cx,cy)` 滚轮 +1 档：窗口 rect `472,322,856×556 → 432,297,936×606`，内容 `800×500 → 880×550`（110%）；按光标相对位置换算的锚点误差 `0,0` 物理像素；状态/日志 `缩放 110%`；见 [home-pin-zoomed.png](evidence/home-pin-zoomed.png) | 通过 |
+| Ctrl+滚轮不透明度 | `Ctrl` + 滚轮 -1 档：状态胶囊显示「不透明度 95%」，日志 `Pin opacity: 95%` | 通过 |
+| 角落等比缩放 | 拖右下角手柄 `(sx,sy)→(sx-100,sy-60)`：窗口 rect `432,297,837×544`，内容 `781×488`，宽高比保持 `1.6`（原始 800×500），状态胶囊显示「缩放 98%」；见 [home-pin-resized.png](evidence/home-pin-resized.png) | 通过 |
+| 右键菜单与子菜单 | 右键弹出深色圆角菜单（复制图片 Ctrl+C / 另存为 PNG Ctrl+S / 锁定位置与尺寸 / 不透明度 / 缩放 / 关闭贴图 Esc）；键盘 ↓×4 高亮「不透明度」并 → 展开预设子菜单，↓×2 选 80% 回车后状态「不透明度 80%」、日志 `Pin opacity: 80%`；`Esc` 关闭菜单时贴图仍保留；见 [home-pin-menu.png](evidence/home-pin-menu.png)、[home-pin-menu-highlight.png](evidence/home-pin-menu-highlight.png)、[home-pin-menu-sub.png](evidence/home-pin-menu-sub.png) | 通过 |
+| 多张置顶 + Ctrl+Enter + Esc / 双击关闭 | 第一张贴图存在时再次 `--screenshot` 框选 `(1400,300,350×220)` 并按 `Ctrl+Enter` 创建第二张：置顶窗口数 `2`；新贴图自动聚焦，按 `Esc` 关闭最新一张，窗口数回到 `1`（剩余第一张 rect `432,297,837×544`）；双击第一张关闭，窗口数 `0`，日志两次 `Pin closed`；见 [home-pin-two.png](evidence/home-pin-two.png) | 通过 |
+| 回归 | 新 UI 下 `tests/home-feature-number-leader.ps1` 通过（首次单击无输入框、第二次单击焦点 `NumberLabelEditor` rect `907,469,290×62`、拖动手柄 `dx=-100 dy=160`、拉线 Esc 保留圆标、成图 `annotations=2`）；`tests/home-feature-annotation-edit.ps1` 通过（矩形像素 `#FF5A5A→#57A9FF`、文字与序号二次编辑、成图 800×500 `annotations=8`） | 通过 |
+
+> 本轮新增测试脚本：`tests/home-feature-pin.ps1`（置顶按钮 / 悬停工具条 / 复制 / 另存为 / 锁定 / 移动 / 滚轮缩放锚点 / Ctrl+滚轮不透明度 / 角落等比缩放 / 右键菜单与子菜单 / 多张贴图 / Ctrl+Enter / Esc / 双击关闭全链路）。本轮部署产物：`CaptureSMX.dll` 514,560 字节 / SHA-256 `81A8A2C39F5448579C21117282071D8041D5FD57219FD2530A8CCAA54E68DDF7`，`CaptureSMX.exe` 362,496 字节 / SHA-256 `F751FD27A96E67F9F885568E862613FD8EED456E3BCE1E31AEC99B90DB64B281`；版本保持 0.1.0，未修改 `E:\Projects\hub-smx`。
+
 ## 3. 尚未解决的问题 / 限制
 
 1. **硬件编码取决于机器环境**：SMX-家用上 `HardwareAccelerationEnabled=true` 准备阶段返回 `0xC00D6D60`，CaptureSMX 自动回退到 Windows 自带软件 H.264 编码器并记录 HRESULT；公司机 WFHZY08 上同一版本二进制同样参数准备结果为 `hardware=True, fallback=False`，已实测硬件路径成功（含统一框选版 `800×450@30` 连续 6 秒与 `592×364@30` 1.4 秒均硬件编码完成）。若目标机硬件编码不可用，则只能走软件编码。
@@ -282,6 +303,7 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 10. **未做发版动作**：按约定，未改版本号、未打 tag、未创建 GitHub Release、未 push。
 11. **悬浮预览边界**：录屏预览现在会抽取首段画面生成缩略图并显示时长 / 大小信息；小窗固定显示在主显示器工作区左下角，宽度固定 324 DIP、高度自适应；拖拽数据为 `FileDrop` 文件列表 + 路径文本 + `Preferred DropEffect=Copy`，截图额外附带 `Bitmap` 图像格式；正常拖拽复制，拖拽途中按 Shift 可让 Explorer 等支持的目标执行移动，但目标程序是否接收 / 是否支持 Shift 移动取决于目标自身（QQ、微信等聊天窗口通常只接收复制，不会接受移动）。移动后原文件不存在时，预览再拖拽会提示文件已移动；没有历史列表、多选预览或批量拖拽；小窗 15 秒自动收起，鼠标移入或拖拽中暂停，设置里可关闭。
 12. **序号引线/文字框交互边界**：序号附带文字是「单击圆标 → 移动鼠标拉引线 → 再单击进入输入」；文字框在输入阶段可按住左侧 `⋮⋮` 手柄在当前选区内拖动精调；提交后可用选择工具单击选中序号，整体拖动圆标或直接拖动文字框（引线终点随文字框移动并限制在选区内），双击圆标 / 文字可再次编辑（`Esc` 恢复原文字，清空文字提交只保留圆标）；文字框宽度随内容自动变宽，过长时在框内横向滚动，不自动换行。
+13. **置顶贴图边界**：贴图窗口始终置顶（不提供取消置顶），只存在于当前进程内，关闭即释放，不自动保存到历史；不透明度 / 缩放为单次会话内有效，不持久化；初始尺寸与位置按创建时覆盖层 DPI 换算并用 `SetWindowPos` 对齐选区，混合 DPI 多显示器之间移动时仍按创建时 DPI 计算鼠标位移与边界，未做实机验证；贴图内容为合成后的静态位图（不随原窗口变化）；锁定状态禁用拖动 / 缩放 / 方向键移动 / 双击关闭，但仍可通过 `Esc`、右键菜单或悬浮关闭按钮关闭；选区很小（内容宽 < 118 DIP）时悬浮工具条自动隐藏另存为与锁定按钮，仅保留复制 / 关闭，完整功能仍可从右键菜单使用。
 
 ## 4. 证据文件索引（docs/evidence）
 
@@ -350,3 +372,12 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | `home-edit-arrow-endpoint.png` / `home-edit-line-endpoint.png` / `home-edit-pen-scaled.png` | 箭头 / 直线拖动端点手柄；画笔拖手柄缩放笔迹 |
 | `home-edit-ellipse-deleted.png` | 选中椭圆按 Delete 后消失并退出选中 |
 | `home-edit-final.png` | 本轮二次编辑后的最终 800×500 成图（8 个标注，无选中框 / 手柄） |
+| `home-toolbar-polished.png` | 打磨后的紧凑居中双行工具栏：30 DIP 图标按钮、3×3 网格马赛克、图标化撤销 / 重做、颜色 / 大小胶囊分组、置顶按钮 |
+| `home-pin-initial.png` | 点击「置顶」后生成的贴图窗口：与选区 1:1 重合、圆角阴影、底部「已置顶 · 滚轮缩放 · 右键更多」胶囊 |
+| `home-pin-hover.png` | 鼠标移入贴图后右上角悬浮工具条（复制 / 另存为 / 锁定 / 关闭） |
+| `home-pin-copied.png` | 点击复制后状态胶囊「已复制到剪贴板 ✓」 |
+| `home-pin-moved.png` | 拖动贴图主体移动 `dx=100 dy=50` 后的位置 |
+| `home-pin-zoomed.png` | 滚轮以光标为锚点放大到 110%（内容 880×550） |
+| `home-pin-resized.png` | 拖右下角手柄等比缩小到 98%（内容 781×488，宽高比 1.6） |
+| `home-pin-menu.png` / `home-pin-menu-highlight.png` / `home-pin-menu-sub.png` | 深色圆角右键菜单、键盘高亮「不透明度」、展开不透明度预设子菜单 |
+| `home-pin-two.png` | 两张置顶贴图共存（小贴图 350×220 + 大贴图 80% 不透明度） |

@@ -15,7 +15,7 @@ using Rectangle = System.Drawing.Rectangle;
 namespace CaptureSMX.UI
 {
     public enum CaptureOverlayMode { Screenshot, RecordRegion }
-    public enum CaptureAction { None, Screenshot, Record }
+    public enum CaptureAction { None, Screenshot, Record, Pin }
 
     enum ToolKind { Select, Rect, Ellipse, Line, Arrow, Pen, Highlight, Text, Number, Mosaic }
     enum AnnotationKind { Rect, Ellipse, Line, Arrow, Pen, Highlighter, Text, Number, Mosaic }
@@ -93,6 +93,7 @@ namespace CaptureSMX.UI
 
         public CaptureAction Action { get; private set; } = CaptureAction.None;
         public bool Confirmed => Action != CaptureAction.None;
+        public double PixelScale => LiveDpiScale;
         public BitmapSource ResultImage { get; private set; }
         public Rectangle SelectedRegion { get; private set; }
         public MonitorInfo SelectedMonitor { get; private set; }
@@ -1031,6 +1032,12 @@ namespace CaptureSMX.UI
                 return;
             }
             if (e.Key == Key.Escape) { e.Handled = true; Cancel(); return; }
+            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            {
+                e.Handled = true;
+                ConfirmPin();
+                return;
+            }
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
@@ -1138,6 +1145,7 @@ namespace CaptureSMX.UI
         void Cancel_Click(object sender, RoutedEventArgs e) => Cancel();
         void Screenshot_Click(object sender, RoutedEventArgs e) => ConfirmScreenshot();
         void Record_Click(object sender, RoutedEventArgs e) => ConfirmRecord();
+        void Pin_Click(object sender, RoutedEventArgs e) => ConfirmPin();
 
         void Undo()
         {
@@ -1527,6 +1535,26 @@ namespace CaptureSMX.UI
             }
         }
 
+        void ConfirmPin()
+        {
+            if (!_hasSelection || _recordingCountdown) return;
+            if (_numberLabelEditing) CommitNumberLabel();
+            if (_textEditing) CommitText();
+            try
+            {
+                ResultImage = ComposeSelection();
+                SelectedRegion = SelectionToGlobal();
+                Action = CaptureAction.Pin;
+                DialogResult = true;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("生成置顶贴图失败", ex);
+                MessageBox.Show(this, "生成置顶贴图失败：" + ex.Message, "CaptureSMX", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         void ConfirmRecord()
         {
             if (!_hasSelection || _recordingCountdown) return;
@@ -1652,7 +1680,7 @@ namespace CaptureSMX.UI
             double th = Toolbar.ActualHeight > 0 ? Toolbar.ActualHeight : Toolbar.DesiredSize.Height;
             if (Root.ActualWidth <= 0 || Root.ActualHeight <= 0) return;
             double sx = Root.ActualWidth / _vw, sy = Root.ActualHeight / _vh;
-            double left = _selection.Left * sx;
+            double left = _selection.Left * sx + (_selection.Width * sx - tw) / 2.0;
             double below = _selection.Bottom * sy + 10;
             double top;
             if (below + th + 8 <= Root.ActualHeight) top = below;

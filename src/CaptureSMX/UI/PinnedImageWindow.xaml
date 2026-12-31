@@ -1,0 +1,201 @@
+<Window x:Class="CaptureSMX.UI.PinnedImageWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="CaptureSMX 置顶" Width="300" Height="200"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
+        WindowStartupLocation="Manual" Left="-10000" Top="-10000"
+        FontFamily="Microsoft YaHei UI, Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        Focusable="True" AutomationProperties.AutomationId="PinWindow">
+    <Window.Resources>
+        <!-- Lucide Icons v1.98.0 (ISC), see THIRD-PARTY-NOTICES.md -->
+        <PathGeometry x:Key="IconCopy" Figures="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2 M 10,8 H 20 A 2,2 0 0 1 22,10 V 20 A 2,2 0 0 1 20,22 H 10 A 2,2 0 0 1 8,20 V 10 A 2,2 0 0 1 10,8 Z"/>
+        <PathGeometry x:Key="IconSave" Figures="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7 M7 3v4a1 1 0 0 0 1 1h7"/>
+        <PathGeometry x:Key="IconLock" Figures="M7 11V7a5 5 0 0 1 10 0v4 M 5,11 H 19 A 2,2 0 0 1 21,13 V 20 A 2,2 0 0 1 19,22 H 5 A 2,2 0 0 1 3,20 V 13 A 2,2 0 0 1 5,11 Z"/>
+        <PathGeometry x:Key="IconLockOpen" Figures="M7 11V7a5 5 0 0 1 9.9-1 M 5,11 H 19 A 2,2 0 0 1 21,13 V 20 A 2,2 0 0 1 19,22 H 5 A 2,2 0 0 1 3,20 V 13 A 2,2 0 0 1 5,11 Z"/>
+        <PathGeometry x:Key="IconX" Figures="M 18,6 L 6,18 M 6,6 L 18,18"/>
+
+        <Style x:Key="PinToolButton" TargetType="Button">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Foreground" Value="#DDE7F5"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="6" Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2A3B52"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#2D7FE0"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PinToolIcon" TargetType="Path">
+            <Setter Property="Width" Value="15"/>
+            <Setter Property="Height" Value="15"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Fill" Value="{x:Null}"/>
+            <Setter Property="StrokeThickness" Value="1.75"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+        </Style>
+
+        <Style x:Key="PinMenuItem" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#DDE7F5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Grid>
+                        <Border x:Name="bd" CornerRadius="6" Background="Transparent" Padding="8,5">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="18"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CheckMark" Grid.Column="0" Text="✓" Foreground="#57A9FF" FontSize="11"
+                                           VerticalAlignment="Center" Visibility="Collapsed"/>
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="False"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="#7E8EA4"
+                                           FontSize="11" Margin="24,0,0,0" VerticalAlignment="Center"/>
+                                <Path x:Name="Arrow" Grid.Column="3" Data="M 0,0 L 4,4 L 0,8" Stroke="#8795A8"
+                                      StrokeThickness="1.4" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            </Grid>
+                        </Border>
+                        <Popup x:Name="PART_Popup" Placement="Right" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                               IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                            <Border Background="#F5141C28" BorderBrush="#33445D" BorderThickness="1" CornerRadius="9" Padding="4">
+                                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                            </Border>
+                        </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#223247"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+                                <Setter Property="Foreground" Value="#8FC5FF"/>
+                            </Trigger>
+                            <Trigger Property="HasItems" Value="True">
+                                <Setter TargetName="Arrow" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PinMenuSeparator" TargetType="Separator">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Background="#2B3E58" Margin="6,4"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PinContextMenu" TargetType="ContextMenu">
+            <Setter Property="Background" Value="#F5141C28"/>
+            <Setter Property="Foreground" Value="#E4ECF8"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="#33445D" BorderThickness="1" CornerRadius="10" Padding="4">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Window.ContextMenu>
+        <ContextMenu Style="{StaticResource PinContextMenu}" Opened="ContextMenu_Opened">
+            <MenuItem Style="{StaticResource PinMenuItem}" Header="复制图片" InputGestureText="Ctrl+C" Click="Copy_Click"/>
+            <MenuItem Style="{StaticResource PinMenuItem}" Header="另存为 PNG..." InputGestureText="Ctrl+S" Click="SaveAs_Click"/>
+            <Separator Style="{StaticResource PinMenuSeparator}"/>
+            <MenuItem x:Name="LockMenuItem" Style="{StaticResource PinMenuItem}" Header="锁定位置与尺寸" IsCheckable="True" Click="LockMenu_Click"/>
+            <MenuItem Style="{StaticResource PinMenuItem}" Header="不透明度">
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="100%" Tag="1.0" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="90%" Tag="0.9" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="80%" Tag="0.8" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="70%" Tag="0.7" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="50%" Tag="0.5" Click="OpacityPreset_Click"/>
+            </MenuItem>
+            <MenuItem Style="{StaticResource PinMenuItem}" Header="缩放">
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="50%" Tag="0.5" Click="ZoomPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="75%" Tag="0.75" Click="ZoomPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="100%" Tag="1.0" Click="ZoomPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="125%" Tag="1.25" Click="ZoomPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="150%" Tag="1.5" Click="ZoomPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="200%" Tag="2.0" Click="ZoomPreset_Click"/>
+            </MenuItem>
+            <Separator Style="{StaticResource PinMenuSeparator}"/>
+            <MenuItem Style="{StaticResource PinMenuItem}" Header="关闭贴图" InputGestureText="Esc" Click="CloseMenu_Click"/>
+        </ContextMenu>
+    </Window.ContextMenu>
+    <Grid x:Name="RootGrid" Background="Transparent">
+        <Border x:Name="ShadowCard" Margin="14" CornerRadius="10" Background="#0B1220" BorderBrush="#2B3B52" BorderThickness="1">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.48" Color="#000000"/>
+            </Border.Effect>
+        </Border>
+        <Border x:Name="ContentHost" Margin="14" CornerRadius="10" Background="#0B1220" ClipToBounds="True">
+            <Grid x:Name="ContentGrid" Background="#0B1220">
+                <Image x:Name="PinImage" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"
+                       AutomationProperties.AutomationId="PinImage"/>
+                <Border x:Name="FrameBorder" CornerRadius="9" BorderBrush="#38FFFFFF" BorderThickness="1" IsHitTestVisible="False"/>
+                <Border x:Name="HoverBar" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8"
+                        Background="#E60B1220" BorderBrush="#3A4C66" BorderThickness="1" CornerRadius="8" Padding="3"
+                        Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="CopyPinButton" Style="{StaticResource PinToolButton}" Click="Copy_Click"
+                                ToolTip="复制图片（Ctrl+C）" AutomationProperties.Name="复制图片" AutomationProperties.AutomationId="PinCopyButton">
+                            <Path Style="{StaticResource PinToolIcon}" Data="{StaticResource IconCopy}"/>
+                        </Button>
+                        <Button x:Name="SavePinButton" Style="{StaticResource PinToolButton}" Click="SaveAs_Click"
+                                ToolTip="另存为 PNG（Ctrl+S）" AutomationProperties.Name="另存为" AutomationProperties.AutomationId="PinSaveButton">
+                            <Path Style="{StaticResource PinToolIcon}" Data="{StaticResource IconSave}"/>
+                        </Button>
+                        <Button x:Name="LockPinButton" Style="{StaticResource PinToolButton}" Click="LockButton_Click"
+                                ToolTip="锁定位置与尺寸" AutomationProperties.Name="锁定位置与尺寸" AutomationProperties.AutomationId="PinLockButton">
+                            <Path x:Name="LockIcon" Style="{StaticResource PinToolIcon}" Data="{StaticResource IconLockOpen}"/>
+                        </Button>
+                        <Border Width="1" Height="16" Background="#2B3E58" Margin="3,0" VerticalAlignment="Center"/>
+                        <Button x:Name="ClosePinButton" Style="{StaticResource PinToolButton}" Click="CloseMenu_Click"
+                                ToolTip="关闭贴图（Esc）" AutomationProperties.Name="关闭贴图" AutomationProperties.AutomationId="PinCloseButton">
+                            <Path Style="{StaticResource PinToolIcon}" Data="{StaticResource IconX}"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+                <Border x:Name="StatusPill" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10"
+                        Background="#E60B1220" BorderBrush="#3A4C66" BorderThickness="1" CornerRadius="9" Padding="10,4"
+                        Visibility="Collapsed" IsHitTestVisible="False">
+                    <TextBlock x:Name="StatusText" Foreground="#E4ECF8" FontSize="11.5" AutomationProperties.AutomationId="PinStatusText"/>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

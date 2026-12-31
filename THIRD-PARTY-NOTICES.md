@@ -31,20 +31,27 @@ CaptureSMX 是框架依赖发布（framework-dependent），目标机器需要�
 
 ## 图标（工具栏）
 
-工具栏图标取自开源图标库 **Lucide Icons**（`lucide-static` v1.98.0，https://lucide.dev/）。CaptureSMX 将下列图标的内联 SVG 路径转换为 WPF `PathGeometry` 资源嵌入 `UI\CaptureOverlayWindow.xaml`，未自行绘制图标：
+工具栏图标取自开源图标库 **Lucide Icons**（`lucide-static` v1.98.0，https://lucide.dev/）。CaptureSMX 将下列图标的内联 SVG 路径转换为 WPF `PathGeometry` 资源嵌入 `UI\CaptureOverlayWindow.xaml` 与 `UI\PinnedImageWindow.xaml`，未自行绘制图标：
 
-| 工具 | Lucide 图标 | 许可证 |
-| --- | --- | --- |
-| 选择 | `mouse-pointer-2` | ISC |
-| 矩形 | `square` | ISC + MIT（Feather 衍生） |
-| 椭圆 | `circle` | ISC + MIT（Feather 衍生） |
-| 直线 | `slash` | ISC |
-| 箭头 | `arrow-up-right` | ISC + MIT（Feather 衍生） |
-| 画笔 | `pencil` | ISC |
-| 文字 | `type` | ISC + MIT（Feather 衍生） |
-| 序号 | `list-ordered` | ISC |
-| 高亮 | `highlighter` | ISC |
-| 马赛克 | `layout-grid` | ISC |
+| 位置 | 用途 | Lucide 图标 | 许可证 |
+| --- | --- | --- | --- |
+| 框选工具栏 | 选择 | `mouse-pointer-2` | ISC |
+| 框选工具栏 | 矩形 | `square` | ISC + MIT（Feather 衍生） |
+| 框选工具栏 | 椭圆 | `circle` | ISC + MIT（Feather 衍生） |
+| 框选工具栏 | 直线 | `slash` | ISC |
+| 框选工具栏 | 箭头 | `arrow-up-right` | ISC + MIT（Feather 衍生） |
+| 框选工具栏 | 画笔 | `pencil` | ISC |
+| 框选工具栏 | 文字 | `type` | ISC + MIT（Feather 衍生） |
+| 框选工具栏 | 序号 | `list-ordered` | ISC |
+| 框选工具栏 | 高亮 | `highlighter` | ISC |
+| 框选工具栏 | 马赛克 | `grid-3x3` | ISC |
+| 框选工具栏 | 撤销 | `undo-2` | ISC |
+| 框选工具栏 | 重做 | `redo-2` | ISC |
+| 置顶贴图窗口 | 复制图片 | `copy` | ISC |
+| 置顶贴图窗口 | 另存为 PNG | `save` | ISC |
+| 置顶贴图窗口 | 锁定 | `lock` | ISC |
+| 置顶贴图窗口 | 解锁 | `lock-open` | ISC |
+| 置顶贴图窗口 | 关闭 | `x` | ISC + MIT（Feather 衍生） |
 
 原始 SVG 与完整许可证文本保存在工程 `docs\icons-source\lucide\`（含 `LICENSE`）。
 
@@ -58,7 +65,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ### Feather-derived icons — MIT License
 
-The following icons used by CaptureSMX are derived from the Feather project: `square`, `circle`, `arrow-up-right`, `type`.
+The following icons used by CaptureSMX are derived from the Feather project: `square`, `circle`, `arrow-up-right`, `type`, `x`.
 
 Copyright (c) 2013-present Cole Bemis
 
