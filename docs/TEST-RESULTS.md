@@ -469,3 +469,11 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 倒计时可配置（3 秒 / 关闭） | `settings.json` 改 `RecordCountdownSeconds=3` 后全屏录屏日志 `Countdown started: ... seconds=3`（22:54:35.255 开始 → 22:54:38.786 进入录制）；改 `0` 时日志 `Recording countdown disabled in settings; starting immediately`，无倒计时直接录制；测完已改回默认 1 | 通过 |
 | 设置窗口倒计时选项 | `--settings` 打开的窗口「录屏」卡片新增一行「录屏倒计时」，下拉框默认显示「1 秒」，提示「默认 1 秒；关闭后选好区域立即开始录屏」；选项为 关闭 / 1 秒 / 2 秒 / 3 秒；证据 `docs/evidence/tmp-settings.png` | 通过 |
 | 最近栏向右展开（右边缘生长、左边缘固定） | 满 12 项时窗口 rect `L=734 W=1092`（正好是 2560 宽居中位置）；临时把 `recent-screenshots.json` 减到 6 项并重启后 rect `L=737 W=642`，左边缘保持不动、宽度缩小，而不是重新居中到 959；测完已还原 12 项 | 通过 |
+
+---
+
+## 2.23 托盘菜单改为向右展开
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 右键任务栏图标菜单朝右展开 | `TrayMenu.ClampAboveTaskbar` 改为以鼠标（任务栏图标）X 为左锚点：`x = cursor.X`，超出工作区右边界才整体左移，Y 仍夹在工作区底边（任务栏上沿）之上。实际右键任务栏图标（图标 x=2077）后枚举窗口：菜单 `L=2077 T=924 R=2377 B=1400 W=300`，左边缘正好在图标处、向右展开 300px，不再像之前那样 `L=1777 R=2077` 压在图标左侧；底边仍为 1400（工作区底边 / 任务栏上方）；证据 `docs/evidence/tmp-menu-right.png` | 通过 |
