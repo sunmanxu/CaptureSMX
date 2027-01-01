@@ -192,6 +192,19 @@ namespace CaptureSMX.Services
             }
         }
 
+        /// <summary>Fire Changed (so the dock reloads thumbnails) without adding or reordering; used after in-place re-edit.</summary>
+        public void Touch(string path)
+        {
+            string full = Normalize(path);
+            bool exists;
+            lock (_lock)
+            {
+                PruneMissingLocked();
+                exists = _paths.Exists(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
+            }
+            if (exists) Changed?.Invoke();
+        }
+
         /// <summary>Remove a path from the list without touching the file (used after a successful Shift-move).</summary>
         public bool RemoveEntry(string path)
         {

@@ -75,6 +75,17 @@ namespace CaptureSMX
                 _recentStore = new RecentScreenshotStore(configDir, _log);
                 if (!_recentStore.ExistedOnLoad) _recentStore.SeedFromDirectories(new[] { _settings.Current.ScreenshotDir, _settings.Current.VideoDir });
                 _stagedStore = new RecentScreenshotStore(configDir, _log, "staged-items.json", 50);
+                // 旧数据迁移：暂存目录（Staged）里的文件不应出现在「最近」行（曾经已收藏又留在最近行的条目清理掉）
+                try
+                {
+                    string stagedRoot = Path.GetFullPath(StagedDir).TrimEnd('\\') + "\\";
+                    foreach (var p in _recentStore.Snapshot().Where(p => p.StartsWith(stagedRoot, StringComparison.OrdinalIgnoreCase)).ToList())
+                    {
+                        _recentStore.RemoveEntry(p);
+                        _log?.Info("Removed staged file from recent list: " + p);
+                    }
+                }
+                catch { }
                 _recentWindow = new RecentScreenshotsWindow(_recentStore, _stagedStore, _log);
                 _recentWindow.EditRequested += path => Dispatcher.BeginInvoke(new Action(() => EditScreenshotFile(path)));
                 _recentWindow.StageRequested += path => Dispatcher.BeginInvoke(new Action(() => StageExistingFile(path)));
@@ -592,9 +603,27 @@ namespace CaptureSMX
                 string dest = Path.Combine(stagedDir, name + ext);
                 if (File.Exists(dest))
                     dest = Path.Combine(stagedDir, name + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ext);
-                File.Copy(srcFull, dest, true);
+                // 暂存 = 把文件从截图/录屏目录移到 Staged 目录，并从「最近」行移除（不再留在第 2 行）
+                try
+                {
+                    File.Move(srcFull, dest);
+                }
+                catch
+                {
+                    File.Copy(srcFull, dest, false);
+                    try
+                    {
+                        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
+                            srcFull,
+                            Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                            Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                    }
+                    catch { try { File.Delete(srcFull); } catch { } }
+                }
+                try { _editStore?.Move(srcFull, dest); } catch { }
+                _recentStore?.RemoveEntry(srcFull);
                 _stagedStore?.Add(dest);
-                _log?.Info($"Staged item added: {dest} (copied from {srcFull})");
+                _log?.Info($"Staged item moved: {srcFull} -> {dest}");
             }
             catch (Exception ex)
             {
@@ -667,7 +696,9 @@ namespace CaptureSMX
                     try { ClipboardService.SetImageAndFile(overlay.ResultImage, path); } catch { }
                     _editStore?.Save(path, overlay.ResultBaseImage ?? source, overlay.ResultAnnotations);
                     _log.Info($"Screenshot re-edited: {path} ({overlay.ResultImage.PixelWidth}x{overlay.ResultImage.PixelHeight}, annotations={overlay.ResultAnnotations.Count})");
-                    _recentStore?.Add(path);
+                    // 原地保存：只让所在的那一行（最近 / 暂存）刷新缩略图，不把条目挪到别的行或改变顺序
+                    _recentStore?.Touch(path);
+                    _stagedStore?.Touch(path);
                 }
                 else if (overlay.Action == CaptureAction.Pin && overlay.ResultImage != null)
                 {

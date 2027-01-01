@@ -543,3 +543,12 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | --- | --- | --- |
 | 恢复两行标签 | 还原 `RecentScreenshotsWindow.xaml` 两行左侧的书签图标 +「暂存」、时钟历史图标 +「最近」及行内分隔线；窗口 rect `L=1233 T=2030 R=2015 B=2296`（782 px）与 2.27 一致 | 通过 |
 | 去掉悬停底部白条 | `BuildThumb` 删除 `hoverUnderline`（2px 白色下划线 Rectangle），MouseEnter/Leave 不再改边框颜色，只控制铅笔 / 垃圾桶按钮与悬停大图。实测鼠标悬停「暂存」行第一张缩略图：出现铅笔与垃圾桶按钮、上方放大预览与文件名，缩略图下方无白条、四周无蓝边（证据 `docs/evidence/tmp-dock-y.png`） | 通过 |
+
+---
+
+## 2.30 最近行「暂存」改为移动到暂存目录并从最近行移除；二次编辑不再把暂存项塞回最近行
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 最近行「暂存」= 移动并移出最近行 | `App.StageExistingFile` 由 `File.Copy` 改为 `File.Move` 到 `Pictures\CaptureSMX\Staged\`（跨卷失败时回退复制+回收站删除），随后 `_editStore.Move(old, new)` 迁移标注 sidecar、`_recentStore.RemoveEntry(src)`、`_stagedStore.Add(dest)`。实测右键最近行 `Screenshot_20270102_013732_398.png` →「暂存」：日志 `Recent thumb stage requested` → `Recent screenshot removed from list: ...Screenshots\Screenshot_20270102_013732_398.png` → `Staged item added: ...Staged\Screenshot_20270102_013732_398_20270102_023909_149.png` → `Staged item moved: ... -> ...`；`Test-Path` 原截图路径 `False`、Staged 目录下 `True`；`recent-screenshots.json` 4→3 项、`staged-items.json` 1→2 项（新的在最前） | 通过 |
+| 二次编辑暂存项不再跑回最近行 | 之前 `EditScreenshotFile` 保存后调用 `_recentStore.Add(path)`，导致 02:36 用户二次编辑暂存图后该图又被塞进最近行首位（日志 `Screenshot re-edited ...Staged_...png` → `Recent screenshot added ...Staged_...png`）。改为 `RecentScreenshotStore.Touch(path)`：只在所在行触发缩略图刷新、不新增不改顺序；`EditScreenshotFile` 保存后对 `_recentStore`、`_stagedStore` 各调用一次 `Touch`。启动时额外迁移：把 `recent-screenshots.json` 里位于 Staged 目录的条目清掉（实测重启后 recent 列表只剩 3 个 Screenshots 文件） | 通过 |

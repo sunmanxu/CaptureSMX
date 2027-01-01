@@ -74,6 +74,27 @@ namespace CaptureSMX.Services
             }
         }
 
+        /// <summary>Move the editable sidecar (base + annotations) when the screenshot file itself is moved (e.g. staged).</summary>
+        public void Move(string fromScreenshotPath, string toScreenshotPath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(fromScreenshotPath) || string.IsNullOrWhiteSpace(toScreenshotPath)) return;
+                string from = DirFor(fromScreenshotPath);
+                if (!Directory.Exists(from)) return;
+                string to = DirFor(toScreenshotPath);
+                if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return;
+                if (Directory.Exists(to)) { try { Directory.Delete(to, true); } catch { } }
+                Directory.CreateDirectory(_root);
+                Directory.Move(from, to);
+                _log?.Info($"Screenshot edit sidecar moved: {fromScreenshotPath} -> {toScreenshotPath}");
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("迁移截图编辑侧车失败: " + ex.Message);
+            }
+        }
+
         public void Save(string screenshotPath, BitmapSource baseImage, List<AnnotationSnapshot> annotations)
         {
             if (string.IsNullOrWhiteSpace(screenshotPath) || baseImage == null) return;
