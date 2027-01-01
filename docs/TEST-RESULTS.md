@@ -477,3 +477,17 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 测试项 | 过程与结果 | 结论 |
 | --- | --- | --- |
 | 右键任务栏图标菜单朝右展开 | `TrayMenu.ClampAboveTaskbar` 改为以鼠标（任务栏图标）X 为左锚点：`x = cursor.X`，超出工作区右边界才整体左移，Y 仍夹在工作区底边（任务栏上沿）之上。实际右键任务栏图标（图标 x=2077）后枚举窗口：菜单 `L=2077 T=924 R=2377 B=1400 W=300`，左边缘正好在图标处、向右展开 300px，不再像之前那样 `L=1777 R=2077` 压在图标左侧；底边仍为 1400（工作区底边 / 任务栏上方）；证据 `docs/evidence/tmp-menu-right.png` | 通过 |
+
+---
+
+## 2.24 最近栏横向滑动、右键缩略图菜单与去掉标题文字
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 去掉左侧标题文字 | `RecentScreenshotsWindow.xaml` 去掉「最近截图 · 录屏」`TextBlock`，栏头只保留 Lucide 图库图标 + 数量徽标（12）；点击图标仍可收起；证据 `docs/evidence/tmp-dock-a.png` | 通过 |
+| 一屏显示上限与宽度 | `ThumbsScroll`（`MaxWidth=592` = 8 × 74）封顶，12 项时窗口 rect `L=927 T=1310 R=1633 B=1388 W=706`（`(2560-706)/2=927`，满一屏时居中）；左锚定右展开逻辑仍生效 | 通过 |
+| 滚轮左右滑动 | 在栏上滚动鼠标滚轮（3 格 × -120）：可见缩略图从最新 8 项切换为更早的 8 项（录屏 `Recording_20270101_224754_827.mp4` 等进入视野并触发悬停放大预览）；证据 `docs/evidence/tmp-dock-c0.png`（滚动前）与 `tmp-dock-c1.png`（滚动后） | 通过 |
+| 右键截图缩略图菜单 | 右键第一张截图缩略图：弹出深灰圆角菜单（细线图标 + 左对齐白字 + 细分隔线），项为 打开 / 编辑标注 / 打开所在文件夹 / 复制图片 / 复制文件路径 / 删除到回收站（红色）；日志 `Recent thumb context menu opened: ...Screenshot_20270101_230504_112.png`；证据 `docs/evidence/tmp-thumbmenu.png` | 通过 |
+| 打开所在文件夹 | 点击菜单「打开所在文件夹」：日志 `Recent item revealed in folder: C:\Users\SunmanXU\Pictures\CaptureSMX\Screenshots\Screenshot_20270101_230504_112.png`，资源管理器新窗口 `Screenshots - 文件资源管理器` 打开并选中该文件 | 通过 |
+| 右键录屏缩略图菜单 | 右键录屏缩略图：菜单项为 打开播放 / 打开所在文件夹 / 复制文件路径 / 删除到回收站；日志 `Recent thumb context menu opened: ...Recording_20270101_225458_128.mp4`；证据 `docs/evidence/tmp-thumbmenu2.png` | 通过 |
+| 菜单打开时点击外部不误关最近栏 | 菜单打开期间低层鼠标钩子跳过收起最近栏，仅由 WPF 菜单自身关闭；`Esc` 关闭菜单后最近栏仍保持展开（证据 `docs/evidence/tmp-dock-final.png`）；菜单关闭后点击外部仍照旧收起最近栏 | 通过 |

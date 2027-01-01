@@ -41,12 +41,19 @@ namespace CaptureSMX.UI
 
         readonly RecentScreenshotStore _store;
         readonly Logger _log;
+        const int VisibleThumbSlots = 8;      // 一屏最多显示 8 个缩略图，多出的用滚轮左右滑动查看
+        const double ThumbSlotWidth = 74.0;   // 缩略图 68 + 左右 Margin 3+3
         bool _captureHidden;
         bool _wasVisibleBeforeCapture;
         bool _pressed;
         bool _dragging;
         string _pressPath;
         Point _dragStart;
+        ContextMenu _thumbMenu;
+        bool _thumbMenuOpen;
+        bool _panning;
+        double _panStartX;
+        double _panStartOffset;
         readonly List<Border> _itemBorders = new();
         IntPtr _clickAwayHook;
         LowLevelMouseProc _clickAwayProc;
@@ -72,6 +79,8 @@ namespace CaptureSMX.UI
                 if (!IsVisible)
                 {
                     HoverPopup.IsOpen = false;
+                    CloseThumbContextMenu();
+                    _panning = false;
                     RemoveClickAwayHook();
                 }
                 else
@@ -79,10 +88,52 @@ namespace CaptureSMX.UI
                     InstallClickAwayHook();
                 }
             };
+            PreviewMouseWheel += Window_PreviewMouseWheel;
+            PreviewMouseDown += (s, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Middle) return;
+                if (ThumbsScroll == null || ThumbsScroll.ScrollableWidth <= 0) return;
+                _panning = true;
+                _panStartX = e.GetPosition(this).X;
+                _panStartOffset = ThumbsScroll.HorizontalOffset;
+                HoverPopup.IsOpen = false;
+                try { CaptureMouse(); } catch { }
+                e.Handled = true;
+            };
+            PreviewMouseMove += (s, e) =>
+            {
+                if (!_panning) return;
+                if (e.MiddleButton != MouseButtonState.Pressed) { EndPan(); return; }
+                double dx = _panStartX - e.GetPosition(this).X;
+                ThumbsScroll.ScrollToHorizontalOffset(_panStartOffset + dx);
+            };
+            PreviewMouseUp += (s, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Middle) EndPan();
+            };
             PreviewKeyDown += (s, e) =>
             {
                 if (e.Key == Key.Escape) { e.Handled = true; HideDock(); }
             };
+        }
+
+        void EndPan()
+        {
+            if (!_panning) return;
+            _panning = false;
+            try { ReleaseMouseCapture(); } catch { }
+        }
+
+        // 滚轮在最近栏上左右滑动：滚轮（含触控板横向滚动）把列表往左/右滚，看更早的截图或录屏
+        void Window_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (ThumbsScroll == null || ThumbsScroll.ScrollableWidth <= 0) return;
+            double target = ThumbsScroll.HorizontalOffset - e.Delta * 0.75;
+            if (target < 0) target = 0;
+            if (target > ThumbsScroll.ScrollableWidth) target = ThumbsScroll.ScrollableWidth;
+            ThumbsScroll.ScrollToHorizontalOffset(target);
+            HoverPopup.IsOpen = false;
+            e.Handled = true;
         }
 
         public void SuspendForCapture()
@@ -90,6 +141,7 @@ namespace CaptureSMX.UI
             bool wasVisible = IsVisible;
             if (wasVisible) _wasVisibleBeforeCapture = true;
             _captureHidden = true;
+            CloseThumbContextMenu();
             if (IsVisible) Hide();
         }
 
@@ -122,6 +174,7 @@ namespace CaptureSMX.UI
         public void HideDock()
         {
             HoverPopup.IsOpen = false;
+            CloseThumbContextMenu();
             if (IsVisible) Hide();
             _log?.Info("Recent screenshot dock hidden");
         }
@@ -157,6 +210,8 @@ namespace CaptureSMX.UI
                 int msg = wParam.ToInt32();
                 if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN)
                 {
+                    // 缩略图右键菜单打开时，点击外部只让菜单自己收起，不连最近栏一起关掉
+                    if (_thumbMenuOpen) return CallNextHookEx(_clickAwayHook, nCode, wParam, lParam);
                     try
                     {
                         NativeMethods.GetCursorPos(out var pt);
@@ -195,16 +250,18 @@ namespace CaptureSMX.UI
         {
             var paths = _store.Snapshot();
             HoverPopup.IsOpen = false;
+            CloseThumbContextMenu();
             _videoThumbQueue.Clear();
             ThumbsPanel.Children.Clear();
             _itemBorders.Clear();
             CountText.Text = paths.Count.ToString();
+            try { ThumbsScroll?.ScrollToHorizontalOffset(0); } catch { }
 
             if (paths.Count == 0)
             {
                 EmptyText.Visibility = Visibility.Visible;
                 HeaderDivider.Visibility = Visibility.Collapsed;
-                ThumbsPanel.Visibility = Visibility.Collapsed;
+                ThumbsScroll.Visibility = Visibility.Collapsed;
                 if (IsVisible) PlaceWindow();
                 return;
             }
@@ -215,7 +272,7 @@ namespace CaptureSMX.UI
                 if (item != null) ThumbsPanel.Children.Add(item);
             }
             HeaderDivider.Visibility = Visibility.Visible;
-            ThumbsPanel.Visibility = Visibility.Visible;
+            ThumbsScroll.Visibility = Visibility.Visible;
             if (_captureHidden || !IsVisible) return;
             PlaceWindow();
             Dispatcher.BeginInvoke(new Action(PlaceWindow), DispatcherPriority.Loaded);
@@ -326,12 +383,21 @@ namespace CaptureSMX.UI
                 Child = host,
                 Margin = new Thickness(3, 0, 3, 0),
                 ToolTip = isVideo
-                    ? "拖拽复制 · Shift 拖拽移动 · 单击复制文件路径 · 双击播放\n▶ 播放 · × 删除到回收站"
-                    : "拖拽复制 · Shift 拖拽移动 · 单击复制 · 双击打开\n铅笔二次编辑 · × 删除到回收站"
+                    ? "拖拽复制 · Shift 拖拽移动 · 单击复制文件路径 · 双击播放 · 右键更多操作\n▶ 播放 · × 删除到回收站"
+                    : "拖拽复制 · Shift 拖拽移动 · 单击复制 · 双击打开 · 右键更多操作\n铅笔二次编辑 · × 删除到回收站"
             };
             System.Windows.Automation.AutomationProperties.SetAutomationId(border, (isVideo ? "RecentVideo_" : "RecentThumb_") + System.IO.Path.GetFileNameWithoutExtension(path));
             System.Windows.Automation.AutomationProperties.SetName(border, (isVideo ? "最近录屏 " : "最近截图 ") + System.IO.Path.GetFileName(path));
 
+            border.PreviewMouseRightButtonUp += (s, e) =>
+            {
+                try { border.ReleaseMouseCapture(); } catch { }
+                _pressed = false;
+                _dragging = false;
+                HoverPopup.IsOpen = false;
+                OpenThumbContextMenu(border, path, isVideo);
+                e.Handled = true;
+            };
             border.MouseEnter += (s, e) =>
             {
                 border.BorderBrush = hoverBorderBrush;
@@ -371,6 +437,141 @@ namespace CaptureSMX.UI
             };
             _itemBorders.Add(border);
             return border;
+        }
+
+        // ------------------------------------------------------------ right-click menu
+
+        void CloseThumbContextMenu()
+        {
+            var menu = _thumbMenu;
+            _thumbMenu = null;
+            _thumbMenuOpen = false;
+            if (menu != null)
+            {
+                try { menu.IsOpen = false; } catch { }
+            }
+        }
+
+        void OpenThumbContextMenu(FrameworkElement target, string path, bool isVideo)
+        {
+            CloseThumbContextMenu();
+            var menu = new ContextMenu
+            {
+                Style = (Style)FindResource("SmxContextMenuStyle"),
+                PlacementTarget = target,
+                Placement = PlacementMode.Top,
+                VerticalOffset = -2,
+                HorizontalOffset = 0
+            };
+
+            menu.Items.Add(MakeMenuItem(isVideo ? "IconPlay" : "IconExternalLink", isVideo ? "打开播放" : "打开", () => OpenFile(path), filledIcon: isVideo));
+            if (!isVideo) menu.Items.Add(MakeMenuItem("IconEdit", "编辑标注", () => RequestEdit(path)));
+            menu.Items.Add(MakeMenuItem("IconFolderOpen", "打开所在文件夹", () => RevealInFolder(path)));
+            menu.Items.Add(new Separator { Style = (Style)FindResource("SmxMenuSeparatorStyle") });
+            if (!isVideo) menu.Items.Add(MakeMenuItem("IconCopy", "复制图片", () => CopyAgain(path)));
+            menu.Items.Add(MakeMenuItem("IconLink", "复制文件路径", () => CopyPath(path)));
+            menu.Items.Add(new Separator { Style = (Style)FindResource("SmxMenuSeparatorStyle") });
+            menu.Items.Add(MakeMenuItem("IconTrash", "删除到回收站", () => DeleteItem(path), danger: true));
+
+            menu.Opened += (s, e) =>
+            {
+                _thumbMenuOpen = true;
+                HoverPopup.IsOpen = false;
+            };
+            menu.Closed += (s, e) =>
+            {
+                _thumbMenuOpen = false;
+                if (ReferenceEquals(_thumbMenu, menu)) _thumbMenu = null;
+            };
+            _thumbMenu = menu;
+            menu.IsOpen = true;
+            _log?.Info("Recent thumb context menu opened: " + path);
+        }
+
+        MenuItem MakeMenuItem(string iconKey, string text, Action action, bool danger = false, bool filledIcon = false)
+        {
+            var iconBrush = danger
+                ? new SolidColorBrush(Color.FromRgb(0xF0, 0x71, 0x78))
+                : new SolidColorBrush(Color.FromRgb(0xC3, 0xCC, 0xD8));
+            var textBrush = danger
+                ? new SolidColorBrush(Color.FromRgb(0xF0, 0x71, 0x78))
+                : new SolidColorBrush(Color.FromRgb(0xEC, 0xEF, 0xF4));
+
+            var icon = new Path
+            {
+                Data = (Geometry)FindResource(iconKey),
+                Width = 15,
+                Height = 15,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false
+            };
+            if (filledIcon)
+            {
+                icon.Fill = iconBrush;
+            }
+            else
+            {
+                icon.Fill = null;
+                icon.Stroke = iconBrush;
+                icon.StrokeThickness = 1.6;
+                icon.StrokeStartLineCap = PenLineCap.Round;
+                icon.StrokeEndLineCap = PenLineCap.Round;
+                icon.StrokeLineJoin = PenLineJoin.Round;
+            }
+
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            panel.Children.Add(icon);
+            panel.Children.Add(new TextBlock
+            {
+                Text = text,
+                Margin = new Thickness(10, 0, 0, 0),
+                Foreground = textBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var item = new MenuItem
+            {
+                Style = (Style)FindResource("SmxMenuItemStyle"),
+                Header = panel
+            };
+            System.Windows.Automation.AutomationProperties.SetName(item, text);
+            item.Click += (s, e) =>
+            {
+                try { action(); }
+                catch (Exception ex) { _log?.Warn("最近栏菜单操作失败: " + ex.Message); }
+            };
+            return item;
+        }
+
+        void RevealInFolder(string path)
+        {
+            HoverPopup.IsOpen = false;
+            try
+            {
+                if (!File.Exists(path)) { _store.RemoveEntry(path); return; }
+                Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"") { UseShellExecute = true });
+                _log?.Info("Recent item revealed in folder: " + path);
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("打开所在文件夹失败: " + ex.Message);
+            }
+        }
+
+        void CopyPath(string path)
+        {
+            HoverPopup.IsOpen = false;
+            try
+            {
+                if (!File.Exists(path)) { _store.RemoveEntry(path); return; }
+                bool ok = ClipboardService.SetText(path);
+                _log?.Info("Recent item copy path: " + (ok ? "ok" : "failed") + " " + path);
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("复制文件路径失败: " + ex.Message);
+            }
         }
 
         Button MakeActionButton(string iconKey, string tip, RoutedEventHandler click)
@@ -697,6 +898,7 @@ namespace CaptureSMX.UI
 
         protected override void OnClosed(EventArgs e)
         {
+            CloseThumbContextMenu();
             _videoThumbQueue.Clear();
             CloseVideoThumbPlayer();
             base.OnClosed(e);
@@ -715,11 +917,10 @@ namespace CaptureSMX.UI
                 double w = ActualWidth > 0 ? ActualWidth : Width;
                 double h = ActualHeight > 0 ? ActualHeight : Height;
                 if (double.IsNaN(w) || w <= 0) return;
-                // 往右展开：左边缘固定在「满 12 项时的居中位置」，新增条目只会把右边缘往右推，
-                // 不会像原来居中那样左右两边一起长（看上去像往左展开）。
+                // 往右展开：左边缘固定在「满一屏（8 项）时的居中位置」，新增条目只会把右边缘往右推，
+                // 不会像原来居中那样左右两边一起长（看上去像往左展开）；超过 8 项后宽度封顶，改由滚轮左右滑动查看。
                 int count = ThumbsPanel.Children.Count;
-                double perThumb = 68 + 6; // 缩略图 68 + 左右 Margin 3+3
-                double fullWidth = w + Math.Max(0, RecentScreenshotStore.MaxItems - count) * perThumb;
+                double fullWidth = w + Math.Max(0, VisibleThumbSlots - count) * ThumbSlotWidth;
                 double waWidthDip = wa.Width / dpiX;
                 double anchorLeft = wa.Left / dpiX + Math.Max(0, (waWidthDip - fullWidth) / 2.0);
                 if (anchorLeft + w > wa.Left / dpiX + waWidthDip)
