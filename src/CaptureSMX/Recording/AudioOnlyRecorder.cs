@@ -51,7 +51,7 @@ namespace CaptureSMX.Recording
             Directory.CreateDirectory(Path.GetDirectoryName(_options.OutputPath) ?? ".");
             _fs = new FileStream(_options.OutputPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
             WriteWavHeader(_fs, 0);
-            _mix = new AudioMixCapture(_options.RecordSystemAudio, _options.MicrophoneDeviceId ?? "");
+            _mix = new AudioMixCapture(_options.RecordSystemAudio, _options.MicrophoneDeviceId ?? "", (float)Math.Clamp(_options.MicrophoneGain <= 0 ? 0.0 : _options.MicrophoneGain, 0.0, 2.0));
             _mix.Start();
             _activeClock.Start();
             _log?.Info($"Audio-only recorder starting: output={_options.OutputPath} sys={_options.RecordSystemAudio} mic={(string.IsNullOrWhiteSpace(_options.MicrophoneDeviceId) ? "off" : _options.MicrophoneDeviceName)}");

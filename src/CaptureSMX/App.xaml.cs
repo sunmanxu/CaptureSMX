@@ -101,7 +101,8 @@ namespace CaptureSMX
                     _log.Warn("Hotkey registration errors at startup: " + _startupHotkeyError);
                 }
                 StartupService.SetEnabled(_settings.Current.AutoStart, _log);
-                _recording = new RecordingManager(_log, Dispatcher, OnRecordingSaved, OnRecordingFailed);
+                _recording = new RecordingManager(_log, Dispatcher, OnRecordingSaved, OnRecordingFailed, msg => { _log?.Info("Recording notice: " + msg); _tray?.ShowTip(msg); });
+                RecoverInterruptedRecording();
                 _tray = new TrayService(OnTrayCommand, () => _recording.IsRecording, () => _settings.Current.AutoStart, MonitorService.Enumerate, () => _settings.Current.ScreenshotDir, () => _settings.Current.VideoDir, _log);
                 _single.CommandReceived += cmd => Dispatcher.BeginInvoke(new Action(async () => await HandleCommandLine(cmd)));
                 _single.StartServer();
@@ -553,7 +554,7 @@ namespace CaptureSMX
             try
             {
                 bool started = await _recording.StartAsync(region, mon, _settings.Current, countdown);
-                if (started) _log.Info($"Recording UI active: region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={mon.DisplayLabel}");
+                if (started) { WriteActiveRecordingMarker(); _log.Info($"Recording UI active: region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={mon.DisplayLabel}"); }
             }
             catch (Exception ex)
             {
@@ -573,8 +574,46 @@ namespace CaptureSMX
             await _recording.StopAsync();
         }
 
+        string ActiveRecordingMarker => Path.Combine(Path.GetDirectoryName(_settings?.ConfigPath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CaptureSMX", "settings.json")) ?? ".", "active-recording.json");
+
+        void WriteActiveRecordingMarker()
+        {
+            try
+            {
+                string activePath = _recording?.Active?.OutputPath;
+                if (string.IsNullOrEmpty(activePath)) return;
+                File.WriteAllText(ActiveRecordingMarker, activePath);
+            }
+            catch (Exception ex) { _log?.Warn("写入录制中标记失败: " + ex.Message); }
+        }
+
+        void ClearActiveRecordingMarker()
+        {
+            try { if (File.Exists(ActiveRecordingMarker)) File.Delete(ActiveRecordingMarker); } catch { }
+        }
+
+        /// <summary>上次异常退出（崩溃 / 断电）时留下的未完成录制：若文件存在且非空，收进最近栏并记录日志。</summary>
+        void RecoverInterruptedRecording()
+        {
+            try
+            {
+                string marker = ActiveRecordingMarker;
+                if (!File.Exists(marker)) return;
+                string path = File.ReadAllText(marker).Trim();
+                ClearActiveRecordingMarker();
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+                var fi = new FileInfo(path);
+                if (fi.Length < 1024) return;
+                if (!RecentScreenshotStore.IsSupportedFile(path)) return;
+                _recentStore?.Add(path);
+                _log?.Warn($"Recovered interrupted recording from previous session: {path} ({fi.Length} bytes)");
+            }
+            catch (Exception ex) { _log?.Warn("恢复中断录制失败: " + ex.Message); }
+        }
+
         void OnRecordingSaved(RecordingResult r)
         {
+            ClearActiveRecordingMarker();
             bool copyFile = _settings?.Current?.CopyRecordingToClipboard ?? true;
             bool clip = copyFile ? ClipboardService.SetFile(r.Path) : ClipboardService.SetText(r.Path);
             string name = Path.GetFileName(r.Path);
@@ -593,6 +632,7 @@ namespace CaptureSMX
 
         void OnRecordingFailed(Exception ex)
         {
+            ClearActiveRecordingMarker();
             string msg = ShortMessage(ex.Message);
             _tray?.ShowTip("录屏保存失败：" + msg, System.Windows.Forms.ToolTipIcon.Error);
             ShowError("录屏失败", ex);

@@ -608,3 +608,17 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 录制气泡跟随录制屏 | `RecordingBubbleWindow.PlaceBubble` 改用构造传入的录制显示器 `_monitor.WorkArea`（不再固定主屏） | 本机单屏验证通过 |
 | 混合 DPI 多显示器 | 本机为单显示器 4K 200%，无法构造混合 DPI 环境；代码层已保证新气泡使用录制屏工作区，贴图 / 悬浮栏 / 编辑窗跨 DPI 移动未做实机验证 | 受环境限制未测 |
 | 录制中调整选区 | MP4 走 WGC + MediaTranscoder 固定裁剪尺寸（`_cropX/_cropY/_outW/_outH` 在启动时确定并写入输出配置），本版暂未实现录制中改选区 | 未实现（保留说明） |
+
+---
+
+## 2.36 录屏增强（第二批）验证记录
+
+| 项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 构建部署 | `build.ps1 -Deploy -StopRunning -Run` 0 警告 0 错误，部署启动正常 | 通过 |
+| 全屏录制 + 气泡 + 完成复制 | `--record-full` 录 20.3s 后 `--stop`：日志 `Recording saved UI: ... size=11056882 duration=20.4s fps=15 ... clipboardFile=True clipboard=True`，气泡显示 `软编 15fps · x MB` 所需数据来源 `UsedSoftwareFallback / ActualFps / 文件大小` 正常；`active-recording.json` 保存后自动删除 | 通过 |
+| 气泡「取消」丢弃 | 录制中点击气泡「取消」按钮（物理 3606,2242）：日志 `Recording discarded: cancelled=True tooShort=False ...` + `Recording notice: 已取消录制并删除文件`，输出文件被删除、未进最近栏、无预览 | 通过 |
+| 区域录制 + 录制中拖动录制框 | `--record` 合成拖选 (800,600,800,496) → Enter 开始 → 边框「⋮⋮ 拖动录制框」显示；鼠标拖该提示条 +180,+200：日志连续 `Recorder region moved: (908,720)→(926,740)→…→(962,780)` 尺寸保持 800×496，`ScreenRecorder.UpdateRegionOrigin` 实时切换裁剪原点；随后 `--stop` 保存 `size=864894 duration=9.1s fps=30`，无异常 | 通过 |
+| 麦克风测试 / 增益 | 设置窗口新增 质量 / 增益滑块 / 测试电平（WasapiCapture）/ 磁盘保护 / 大小上限 / 短录丢弃 / 气泡信息 行，打开设置排版正常；电平条与增益为实机声卡相关，未接麦克风逐项试听 | 已实现，部分待实测 |
+| 磁盘保护 / 短录丢弃 / 崩溃恢复 | 逻辑已接入：开始前校验剩余空间、录制中 1.5s 定时器检查低磁盘 / 大小上限、StopCoreAsync 里按 MinRecordingSeconds 丢弃、启动时 `RecoverInterruptedRecording` 收编残留文件；阈值触发以人为构造条件为主，未逐一构造实机触发 | 已实现，待实测 |
+| 未纳入本批的录屏项 | 窗口跟随录制（WGC window item）、鼠标高亮 / 点击涟漪 / 按键显示、录制后裁剪去头尾、自动分段、麦克风降噪 / 分轨音量 / 单应用音频回环 | 未实现（保留后续） |

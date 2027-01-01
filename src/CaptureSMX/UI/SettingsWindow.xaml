@@ -556,7 +556,102 @@
                                     <ComboBox x:Name="MicCombo" Grid.Column="1" Style="{StaticResource DarkCombo}" Margin="0,0,10,0" AutomationProperties.AutomationId="MicCombo"/>
                                     <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="刷新" Click="RefreshMic_Click" AutomationProperties.AutomationId="RefreshMicButton"/>
                                 </Grid>
-                                <TextBlock Text="系统声音与麦克风同时启用时会自动混音；未选麦克风则只录系统声音。录屏控制条已从画面中排除，不会录进视频。" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="录制质量" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="RecordQualityCombo" Grid.Column="1" Width="160" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="RecordQualityCombo">
+                                        <ComboBoxItem Content="高（码率 ×1.6）" Tag="high"/>
+                                        <ComboBoxItem Content="中（默认）" Tag="balanced"/>
+                                        <ComboBoxItem Content="低（码率 ×0.45）" Tag="low"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="只影响 MP4 视频码率；文字 / 代码类教程可用「低」" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="麦克风增益" Style="{StaticResource RowLabel}"/>
+                                    <Slider x:Name="MicGainSlider" Grid.Column="1" Width="170" Minimum="0" Maximum="200" TickFrequency="10" IsSnapToTickEnabled="False" Value="100" VerticalAlignment="Center" AutomationProperties.AutomationId="MicGainSlider" ValueChanged="MicGainSlider_ValueChanged"/>
+                                    <TextBlock x:Name="MicGainValueText" Grid.Column="2" Text="100%" Foreground="#B8C5D8" FontSize="12" Width="46" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="3" Text="0% = 静音，100% 原声，200% 放大" Style="{StaticResource HintText}" Margin="10,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="麦克风测试" Style="{StaticResource RowLabel}"/>
+                                    <Button x:Name="MicTestButton" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="测试电平" Click="MicTest_Click" AutomationProperties.AutomationId="MicTestButton"/>
+                                    <ProgressBar x:Name="MicLevelBar" Grid.Column="2" Width="140" Height="8" Minimum="0" Maximum="100" Value="0" Margin="10,0,0,0" Foreground="#57A9FF" Background="#1B2635" BorderThickness="0" VerticalAlignment="Center" AutomationProperties.AutomationId="MicLevelBar"/>
+                                    <TextBlock x:Name="MicTestHint" Grid.Column="3" Text="对着麦克风说话看电平条是否跳动" Style="{StaticResource HintText}" Margin="10,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="磁盘剩余保护" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="DiskGuardCombo" Grid.Column="1" Width="160" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="DiskGuardCombo">
+                                        <ComboBoxItem Content="关闭" Tag="0"/>
+                                        <ComboBoxItem Content="剩余低于 1 GB 拒绝开始" Tag="1024"/>
+                                        <ComboBoxItem Content="剩余低于 2 GB（默认）" Tag="2048"/>
+                                        <ComboBoxItem Content="剩余低于 5 GB" Tag="5120"/>
+                                        <ComboBoxItem Content="剩余低于 10 GB" Tag="10240"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="录制中剩余空间跌破阈值一半时自动停止并保存" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="单文件大小上限" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="MaxSizeCombo" Grid.Column="1" Width="160" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="MaxSizeCombo">
+                                        <ComboBoxItem Content="不限（默认）" Tag="0"/>
+                                        <ComboBoxItem Content="500 MB" Tag="500"/>
+                                        <ComboBoxItem Content="1 GB" Tag="1024"/>
+                                        <ComboBoxItem Content="2 GB" Tag="2048"/>
+                                        <ComboBoxItem Content="4 GB" Tag="4096"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="达到上限自动停止并保存当前录制" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="短录自动丢弃" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="MinSecondsCombo" Grid.Column="1" Width="160" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="MinSecondsCombo">
+                                        <ComboBoxItem Content="关闭（默认）" Tag="0"/>
+                                        <ComboBoxItem Content="不足 1 秒丢弃" Tag="1"/>
+                                        <ComboBoxItem Content="不足 2 秒丢弃" Tag="2"/>
+                                        <ComboBoxItem Content="不足 3 秒丢弃" Tag="3"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="误点录屏立刻终止时直接删文件，不进最近栏" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="气泡显示编码信息" Style="{StaticResource RowLabel}"/>
+                                    <CheckBox x:Name="DetailsToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="DetailsToggle"/>
+                                    <TextBlock Grid.Column="2" Text="录制气泡上显示 硬编 / 软编、实际帧率与当前文件大小（软编降帧时一眼可见）" Style="{StaticResource HintText}" Margin="14,0,0,0" TextWrapping="Wrap"/>
+                                </Grid>
+                                <TextBlock Text="系统声音与麦克风同时启用时会自动混音；未选麦克风则只录系统声音。录屏边框和气泡已从画面中排除，不会录进视频；录制中可拖动边框顶部「⋮⋮ 拖动录制框」移动录制范围（尺寸不变）。" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

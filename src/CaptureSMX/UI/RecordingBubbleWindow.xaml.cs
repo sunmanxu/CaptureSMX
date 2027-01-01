@@ -20,6 +20,8 @@ namespace CaptureSMX.UI
         readonly Action _stop;
         readonly Func<bool> _isPaused;
         readonly Func<TimeSpan> _elapsed;
+        readonly Action _cancel;
+        readonly Func<string> _detail;
         readonly DispatcherTimer _timer;
         bool _stopping;
         bool _pausedVisual;
@@ -31,9 +33,11 @@ namespace CaptureSMX.UI
 
         static SolidColorBrush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
-        public RecordingBubbleWindow(MonitorInfo monitor, Logger log, Func<bool> togglePause, Action stop, Func<bool> isPaused, Func<TimeSpan> elapsed)
+        public RecordingBubbleWindow(MonitorInfo monitor, Logger log, Func<bool> togglePause, Action stop, Func<bool> isPaused, Func<TimeSpan> elapsed, Action cancel = null, Func<string> detail = null)
         {
             InitializeComponent();
+            _cancel = cancel;
+            _detail = detail;
             _monitor = monitor;
             _log = log;
             _togglePause = togglePause;
@@ -79,6 +83,7 @@ namespace CaptureSMX.UI
             _stopping = true;
             _timer.Stop();
             PauseButton.IsEnabled = false;
+            CancelButton.IsEnabled = false;
             StopButton.IsEnabled = false;
             StopButton.Content = text;
             StatusText.Text = "保存中";
@@ -93,6 +98,7 @@ namespace CaptureSMX.UI
             try { el = _elapsed?.Invoke() ?? TimeSpan.Zero; } catch { el = TimeSpan.Zero; }
             if (el < TimeSpan.Zero) el = TimeSpan.Zero;
             ElapsedText.Text = el.TotalHours >= 1 ? el.ToString(@"hh\:mm\:ss") : el.ToString(@"mm\:ss");
+            try { if (DetailText != null && _detail != null) DetailText.Text = _detail() ?? string.Empty; } catch { }
             bool paused = false;
             try { paused = _isPaused?.Invoke() == true; } catch { }
             if (paused != _pausedVisual)
@@ -135,6 +141,12 @@ namespace CaptureSMX.UI
         {
             if (_stopping) return;
             _stop?.Invoke();
+        }
+
+        void CancelButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_stopping) return;
+            _cancel?.Invoke();
         }
 
         protected override void OnClosed(EventArgs e)

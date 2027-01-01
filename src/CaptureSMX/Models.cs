@@ -39,6 +39,18 @@ namespace CaptureSMX
         public double PinOpacity { get; set; } = 1.0;
         /// <summary>贴图失去焦点 / 鼠标移出时自动变淡，悬停或激活时恢复。</summary>
         public bool PinFadeOnBlur { get; set; } = true;
+        /// <summary>录制质量档位：high / balanced（默认）/ low，影响视频码率。</summary>
+        public string RecordQuality { get; set; } = "balanced";
+        /// <summary>麦克风增益（0–2，默认 1.0 = 100%）。</summary>
+        public double MicrophoneGain { get; set; } = 1.0;
+        /// <summary>开始录屏前剩余磁盘空间低于该值（MB）时拒绝开始；录制中低于一半时自动停止。0 = 关闭保护。</summary>
+        public int MinFreeDiskMB { get; set; } = 2048;
+        /// <summary>单个录制文件超过该大小（MB）时自动停止保存；0 = 不限。</summary>
+        public int MaxRecordingSizeMB { get; set; } = 0;
+        /// <summary>录制时长短于该秒数时自动丢弃（不保存）；0 = 关闭。</summary>
+        public int MinRecordingSeconds { get; set; } = 0;
+        /// <summary>录制中实际帧率 / 编码器信息用于气泡提示。</summary>
+        public bool ShowRecordingDetails { get; set; } = true;
 
         public static string DefaultScreenshotDir()
         {
@@ -77,7 +89,13 @@ namespace CaptureSMX
                 RecentMaxItems = RecentMaxItems,
                 CleanupDays = CleanupDays,
                 PinOpacity = PinOpacity,
-                PinFadeOnBlur = PinFadeOnBlur
+                PinFadeOnBlur = PinFadeOnBlur,
+                RecordQuality = RecordQuality,
+                MicrophoneGain = MicrophoneGain,
+                MinFreeDiskMB = MinFreeDiskMB,
+                MaxRecordingSizeMB = MaxRecordingSizeMB,
+                MinRecordingSeconds = MinRecordingSeconds,
+                ShowRecordingDetails = ShowRecordingDetails
             };
         }
 
@@ -115,6 +133,12 @@ namespace CaptureSMX
             string fmt = (RecordFormat ?? "mp4").Trim().ToLowerInvariant();
             if (fmt != "mp4" && fmt != "gif" && fmt != "wav") errors.Add("录屏格式只能是 MP4 / GIF / WAV（仅音频）。");
             if (double.IsNaN(PinOpacity) || PinOpacity < 0.05 || PinOpacity > 1.0) errors.Add("贴图不透明度必须在 5%–100% 之间。");
+            string q = (RecordQuality ?? "balanced").Trim().ToLowerInvariant();
+            if (q != "high" && q != "balanced" && q != "low") errors.Add("录制质量只能是 高 / 中 / 低。");
+            if (double.IsNaN(MicrophoneGain) || MicrophoneGain < 0 || MicrophoneGain > 2.0) errors.Add("麦克风增益必须在 0%–200% 之间。");
+            if (MinFreeDiskMB < 0 || MinFreeDiskMB > 102400) errors.Add("磁盘剩余空间保护阈值无效。");
+            if (MaxRecordingSizeMB < 0 || MaxRecordingSizeMB > 65536) errors.Add("单文件大小上限无效。");
+            if (MinRecordingSeconds < 0 || MinRecordingSeconds > 10) errors.Add("最短录制时长只能是 0–10 秒。");
             string tpl = ScreenshotNameTemplate ?? "";
             if (string.IsNullOrWhiteSpace(tpl)) errors.Add("截图文件名模板不能为空。");
             else if (tpl.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) errors.Add("截图文件名模板不能包含 \\ / : * ? \" < > | 等非法字符。");
@@ -162,5 +186,7 @@ namespace CaptureSMX
         public bool RecordSystemAudio { get; set; } = true;
         public string MicrophoneDeviceId { get; set; } = "";
         public string MicrophoneDeviceName { get; set; } = "";
+        public double MicrophoneGain { get; set; } = 1.0;
+        public string RecordQuality { get; set; } = "balanced";
     }
 }

@@ -9,6 +9,8 @@ using System.Windows.Input;
 using CaptureSMX.Recording;
 using CaptureSMX.Services;
 using Microsoft.Win32;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
 
 namespace CaptureSMX.UI
 {
@@ -28,6 +30,9 @@ namespace CaptureSMX.UI
         AppSettings _draft;
         bool _checkingUpdate;
         double _lastUpdateProgress;
+        WasapiCapture _micTest;
+        volatile float _micPeak;
+        System.Windows.Threading.DispatcherTimer _micMeterTimer;
 
         public SettingsWindow(SettingsService settings, Logger log, Func<AppSettings, string> applySettings, Action installUpdate = null)
         {
@@ -57,6 +62,15 @@ namespace CaptureSMX.UI
             PinFadeToggle.IsChecked = _draft.PinFadeOnBlur;
             SelectComboByInt(RecentMaxCombo, _draft.RecentMaxItems, 1, fallbackComboIndex: 1);
             SelectComboByInt(CleanupCombo, _draft.CleanupDays, 0, fallbackComboIndex: 0);
+            string q0 = (_draft.RecordQuality ?? "balanced").Trim().ToLowerInvariant();
+            RecordQualityCombo.SelectedIndex = q0 == "high" ? 0 : q0 == "low" ? 2 : 1;
+            MicGainSlider.Value = Math.Clamp(_draft.MicrophoneGain * 100.0, 0, 200);
+            if (MicGainValueText != null) MicGainValueText.Text = $"{MicGainSlider.Value:F0}%";
+            SelectComboByInt(DiskGuardCombo, _draft.MinFreeDiskMB, 2048, fallbackComboIndex: 2);
+            SelectComboByInt(MaxSizeCombo, _draft.MaxRecordingSizeMB, 0, fallbackComboIndex: 0);
+            SelectComboByInt(MinSecondsCombo, _draft.MinRecordingSeconds, 0, fallbackComboIndex: 0);
+            DetailsToggle.IsChecked = _draft.ShowRecordingDetails;
+            MicCombo.SelectionChanged += (s, e) => StopMicTest();
             ScreenshotDirBox.Text = _draft.ScreenshotDir;
             VideoDirBox.Text = _draft.VideoDir;
             FpsCombo.SelectedIndex = _draft.DefaultFps == 15 ? 0 : _draft.DefaultFps == 60 ? 2 : 1;
@@ -84,6 +98,7 @@ namespace CaptureSMX.UI
             };
             Closed += (s, e) =>
             {
+                StopMicTest();
                 try { UpdateService.Checked -= OnUpdateChecked; } catch { }
                 try { UpdateService.StateChanged -= OnUpdateStateChanged; } catch { }
             };
@@ -318,6 +333,86 @@ namespace CaptureSMX.UI
             MicCombo.SelectedItem = items.FirstOrDefault(i => string.Equals(i.Id, selectId ?? "", StringComparison.OrdinalIgnoreCase)) ?? items[0];
         }
 
+        void MicGainSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (MicGainValueText != null) MicGainValueText.Text = $"{e.NewValue:F0}%";
+        }
+
+        void MicTest_Click(object sender, RoutedEventArgs e)
+        {
+            if (_micTest != null) { StopMicTest(); return; }
+            var choice = MicCombo.SelectedItem as MicChoice;
+            if (choice == null || string.IsNullOrWhiteSpace(choice.Id)) { MicTestHint.Text = "未选择麦克风"; return; }
+            try
+            {
+                var en = new MMDeviceEnumerator();
+                var dev = en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active).FirstOrDefault(d => string.Equals(d.ID, choice.Id, StringComparison.OrdinalIgnoreCase));
+                if (dev == null) { MicTestHint.Text = "找不到该麦克风（可能已拔出）"; return; }
+                _micPeak = 0;
+                _micTest = new WasapiCapture(dev);
+                bool isFloat = _micTest.WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat;
+                _micTest.DataAvailable += (s, ev) =>
+                {
+                    float peak = 0;
+                    try
+                    {
+                        if (isFloat)
+                        {
+                            for (int i = 0; i + 3 < ev.BytesRecorded; i += 4)
+                            {
+                                float v = Math.Abs(BitConverter.ToSingle(ev.Buffer, i));
+                                if (v > peak) peak = v;
+                            }
+                        }
+                        else
+                        {
+                            for (int i = 0; i + 1 < ev.BytesRecorded; i += 2)
+                            {
+                                short v = (short)(ev.Buffer[i] | (ev.Buffer[i + 1] << 8));
+                                float a = Math.Abs(v / 32768f);
+                                if (a > peak) peak = a;
+                            }
+                        }
+                    }
+                    catch { }
+                    if (peak > _micPeak) _micPeak = peak;
+                };
+                _micTest.StartRecording();
+                MicTestButton.Content = "停止测试";
+                MicTestHint.Text = "正在监听…对着麦克风说话";
+                _micMeterTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+                _micMeterTimer.Tick += (s, ev) =>
+                {
+                    float pk = _micPeak; _micPeak = 0;
+                    double pct = Math.Min(100.0, pk * 100.0 * 1.6);
+                    MicLevelBar.Value = pct;
+                    MicTestHint.Text = pct < 2 ? "（静音 / 声音很小）" : pcx(pk);
+                };
+                _micMeterTimer.Start();
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("麦克风测试失败: " + ex.Message);
+                MicTestHint.Text = "测试失败：" + ex.Message;
+                StopMicTest();
+            }
+        }
+
+        static string pcx(float peak)
+        {
+            double db = 20 * Math.Log10(Math.Max(1e-5, peak));
+            return $"输入电平 {db:F0} dB";
+        }
+
+        void StopMicTest()
+        {
+            try { _micMeterTimer?.Stop(); } catch { }
+            _micMeterTimer = null;
+            try { _micTest?.StopRecording(); _micTest?.Dispose(); } catch { }
+            _micTest = null;
+            try { if (MicTestButton != null) MicTestButton.Content = "测试电平"; if (MicLevelBar != null) MicLevelBar.Value = 0; if (MicTestHint != null) MicTestHint.Text = "对着麦克风说话看电平条是否跳动"; } catch { }
+        }
+
         void RefreshMic_Click(object sender, RoutedEventArgs e)
         {
             string cur = (MicCombo.SelectedItem as MicChoice)?.Id ?? "";
@@ -385,6 +480,12 @@ namespace CaptureSMX.UI
             draft.CopyRecordingToClipboard = CopyRecordingToggle.IsChecked == true;
             draft.PinFadeOnBlur = PinFadeToggle.IsChecked == true;
             if (RecordFormatCombo.SelectedItem is ComboBoxItem fmtItem) draft.RecordFormat = (fmtItem.Tag?.ToString() ?? "mp4").Trim().ToLowerInvariant();
+            if (RecordQualityCombo.SelectedItem is ComboBoxItem qItem) draft.RecordQuality = (qItem.Tag?.ToString() ?? "balanced").Trim().ToLowerInvariant();
+            draft.MicrophoneGain = Math.Round(Math.Clamp(MicGainSlider.Value, 0, 200)) / 100.0;
+            if (DiskGuardCombo.SelectedItem is ComboBoxItem dgItem && int.TryParse(dgItem.Tag?.ToString(), out int dg)) draft.MinFreeDiskMB = dg;
+            if (MaxSizeCombo.SelectedItem is ComboBoxItem msItem && int.TryParse(msItem.Tag?.ToString(), out int ms)) draft.MaxRecordingSizeMB = ms;
+            if (MinSecondsCombo.SelectedItem is ComboBoxItem mnItem && int.TryParse(mnItem.Tag?.ToString(), out int mn)) draft.MinRecordingSeconds = mn;
+            draft.ShowRecordingDetails = DetailsToggle.IsChecked == true;
             if (RecentMaxCombo.SelectedItem is ComboBoxItem rmItem && int.TryParse(rmItem.Tag?.ToString(), out int rm)) draft.RecentMaxItems = rm;
             if (CleanupCombo.SelectedItem is ComboBoxItem clItem && int.TryParse(clItem.Tag?.ToString(), out int cl)) draft.CleanupDays = cl;
             if (FpsCombo.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int fps)) draft.DefaultFps = fps;

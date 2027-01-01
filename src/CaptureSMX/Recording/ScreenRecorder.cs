@@ -46,7 +46,23 @@ namespace CaptureSMX.Recording
 
         readonly RecordingOptions _options;
         readonly Logger _log;
-        readonly int _srcW, _srcH, _cropX, _cropY, _outW, _outH;
+        readonly int _srcW, _srcH, _outW, _outH;
+        volatile int _cropX, _cropY;
+        public string EncoderLabel => UsedSoftwareFallback ? "软件编码" : "硬件编码";
+
+        /// <summary>录制中移动录制框（尺寸不变）：更新裁剪原点，后续帧立即从新位置取景。</summary>
+        public bool UpdateRegionOrigin(int cropX, int cropY)
+        {
+            cropX = Math.Clamp(cropX, 0, Math.Max(0, _srcW - _outW));
+            cropY = Math.Clamp(cropY, 0, Math.Max(0, _srcH - _outH));
+            if (cropX == _cropX && cropY == _cropY) return false;
+            _cropX = cropX; _cropY = cropY;
+            _log?.Info("Recorder region moved: crop=({_cropX},{_cropY},{_outW},{_outH})");
+            return true;
+        }
+
+        double QualityFactor => string.Equals(_options.RecordQuality, "high", StringComparison.OrdinalIgnoreCase) ? 1.6
+            : string.Equals(_options.RecordQuality, "low", StringComparison.OrdinalIgnoreCase) ? 0.45 : 1.0;
         readonly bool _useAudio;
         uint _bitrate;
 
@@ -195,7 +211,7 @@ namespace CaptureSMX.Recording
                 });
             }
 
-            _bitrate = (uint)Math.Clamp((long)_outW * _outH * options.Fps / 10, 4_000_000, 40_000_000);
+            _bitrate = (uint)Math.Clamp((long)(_outW * _outH * options.Fps / 10 * QualityFactor), (long)(4_000_000 * QualityFactor), (long)(40_000_000 * QualityFactor));
             _profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.Auto);
             _profile.Video.Subtype = "H264";
             _profile.Video.Width = (uint)_outW;
@@ -359,7 +375,7 @@ namespace CaptureSMX.Recording
                     if (effectiveFps != _options.Fps)
                     {
                         ActualFps = effectiveFps;
-                        _bitrate = (uint)Math.Clamp((long)_outW * _outH * effectiveFps / 10, 4_000_000, 40_000_000);
+                        _bitrate = (uint)Math.Clamp((long)(_outW * _outH * effectiveFps / 10 * QualityFactor), (long)(4_000_000 * QualityFactor), (long)(40_000_000 * QualityFactor));
                         _profile.Video.FrameRate.Numerator = (uint)effectiveFps;
                         _profile.Video.FrameRate.Denominator = 1;
                         _profile.Video.Bitrate = _bitrate;
@@ -385,7 +401,7 @@ namespace CaptureSMX.Recording
                 }
                 if (_useAudio)
                 {
-                    _mix = new AudioMixCapture(_options.RecordSystemAudio, _options.MicrophoneDeviceId);
+                    _mix = new AudioMixCapture(_options.RecordSystemAudio, _options.MicrophoneDeviceId, (float)Math.Clamp(_options.MicrophoneGain <= 0 ? 0.0 : _options.MicrophoneGain, 0.0, 2.0));
                     _mix.Start();
                     _log?.Info($"Audio capture started: system={_options.RecordSystemAudio}, microphone={(string.IsNullOrWhiteSpace(_options.MicrophoneDeviceId) ? "disabled" : _options.MicrophoneDeviceName)}");
                 }
