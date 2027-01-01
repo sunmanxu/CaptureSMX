@@ -63,12 +63,31 @@ namespace CaptureSMX.Services
         {
             base.OnOpened(e);
             ApplyRoundedRegion();
+            ClampAboveTaskbar();
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
             ApplyRoundedRegion();
+        }
+
+        // 只改位置、不改激活/置顶：把菜单底边强行收敛到工作区底边（任务栏之上），
+        // 避免菜单压在任务栏或与任务栏上方的悬浮面板（如 HubSMX）交叉。
+        void ClampAboveTaskbar()
+        {
+            try
+            {
+                var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+                int x = Left, y = Top;
+                if (y + Height > wa.Bottom) y = wa.Bottom - Height;
+                if (y < wa.Top) y = wa.Top;
+                if (x < wa.Left) x = wa.Left;
+                if (x + Width > wa.Right) x = wa.Right - Width;
+                if (x != Left || y != Top) Location = new Point(x, y);
+                ApplyRoundedRegion();
+            }
+            catch { }
         }
 
         void ApplyRoundedRegion()
