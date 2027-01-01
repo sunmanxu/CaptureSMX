@@ -295,7 +295,16 @@ namespace CaptureSMX.Recording
             }
             try
             {
-                if (bubble != null) bubble.SetStopping("保存中");
+                if (bubble != null)
+                {
+                    // 可能是定时器线程触发的自动停止（磁盘 / 大小保护），必须回到 UI 线程改气泡控件
+                    try
+                    {
+                        if (_dispatcher.CheckAccess()) bubble.SetStopping("保存中");
+                        else _ = _dispatcher.BeginInvoke(new Action(() => { try { bubble.SetStopping("保存中"); } catch { } }));
+                    }
+                    catch { }
+                }
                 RecordingResult result = await rec.StopAsync();
                 CloseBubble(bubble);
                 CloseFrame(frame);
@@ -316,7 +325,8 @@ namespace CaptureSMX.Recording
                     _onNotice?.Invoke(cancelled ? "已取消录制并删除文件" : $"录制不足 {minSeconds} 秒，已自动丢弃");
                     return true;
                 }
-                _onSaved?.Invoke(result);
+                if (_dispatcher.CheckAccess()) _onSaved?.Invoke(result);
+                else _dispatcher.Invoke(new Action(() => _onSaved?.Invoke(result)));
                 return true;
             }
             catch (Exception ex)
@@ -325,7 +335,8 @@ namespace CaptureSMX.Recording
                 CloseBubble(bubble);
                 CloseFrame(frame);
                 lock (_sync) { _active = null; _bubble = null; _frame = null; _cancelRequested = false; }
-                _onFailed?.Invoke(ex);
+                if (_dispatcher.CheckAccess()) _onFailed?.Invoke(ex);
+                else _dispatcher.Invoke(new Action(() => _onFailed?.Invoke(ex)));
                 return false;
             }
             finally

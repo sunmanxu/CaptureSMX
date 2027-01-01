@@ -622,3 +622,22 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 麦克风测试 / 增益 | 设置窗口新增 质量 / 增益滑块 / 测试电平（WasapiCapture）/ 磁盘保护 / 大小上限 / 短录丢弃 / 气泡信息 行，打开设置排版正常；电平条与增益为实机声卡相关，未接麦克风逐项试听 | 已实现，部分待实测 |
 | 磁盘保护 / 短录丢弃 / 崩溃恢复 | 逻辑已接入：开始前校验剩余空间、录制中 1.5s 定时器检查低磁盘 / 大小上限、StopCoreAsync 里按 MinRecordingSeconds 丢弃、启动时 `RecoverInterruptedRecording` 收编残留文件；阈值触发以人为构造条件为主，未逐一构造实机触发 | 已实现，待实测 |
 | 未纳入本批的录屏项 | 窗口跟随录制（WGC window item）、鼠标高亮 / 点击涟漪 / 按键显示、录制后裁剪去头尾、自动分段、麦克风降噪 / 分轨音量 / 单应用音频回环 | 未实现（保留后续） |
+
+---
+
+## 2.37 强力排查与修复记录（测试中发现并修复的问题）
+
+| # | 问题 | 根因 | 修复 |
+| --- | --- | --- | --- |
+| 1 | **截图文件名模板把字面文字当日期格式**：`Shot_{yyyyMMdd_HHmmss_fff}` 曾输出 `S3o上_20270102_030405_678`、默认模板输出 `Screenshot_yyyyMMdd_HHmmss_fff`（未替换） | `DateTime.ToString(template)` 会把 `Screenshot` 里的 `S/c/r/e/n/s/h/o/t` 当成时间格式符；逐 token 替换又匹配不到连写花括号 | 改为正则只对 `{…}` 内格式串求值、外部文字原样保留；实测 `Screenshot_20270102_030405_678`、`Shot_2027-01-02_030405`、`capture` 均正确 |
+| 2 | **滚动长截图提示条位置/宽度为 0**（在 `OnSourceInitialized` 里测量 `ActualWidth` 尚未布局） | 布局未完成时 `ActualWidth=0`，`SetPhysicalBounds` 宽高为 0 | 改到 `OnContentRendered` 里布局完成后放置并记录日志 `Scroll capture bar placed` |
+| 3 | **长截图时 Enter / Esc 收不到**（用户滚动页面后焦点在目标窗口） | 只在提示条窗口的 `PreviewKeyDown` 处理按键 | 增加全局 `WH_KEYBOARD_LL` 键盘钩子，任意焦点下 Enter 完成 / Esc 取消，并吞掉该两次按键 |
+| 4 | **低磁盘 / 大小上限由定时器触发停止时跨线程改气泡控件** | `GuardTick` 在 Timer 线程里调 `StopAsync` → `bubble.SetStopping` 非 UI 线程 | 气泡更新改 `Dispatcher.BeginInvoke`，`_onSaved/_onFailed` 也回到 UI 线程调用（保证剪贴板 STA 写入正常） |
+| 5 | 最近栏里 GIF / WAV 会被当视频去抽帧（MediaPlayer 对 WAV 无法出图） | 新的录屏格式都归到 `IsVideo` | `.gif` 走位图缩略图并显示「· GIF」，`.wav/.m4a` 不再排队抽帧、悬停显示「· 录音」 |
+
+### 已完成的其他实测
+
+- 重新构建部署（0 警告 0 错误）并启动；`--screenshot` 框选界面实拍：选区 1004×718、工具行含 选择/矩形/椭圆/直线/箭头/画笔/文字/序号/高亮/马赛克 + 撤销/重做 + 文字识别 + 滚动长截图 + ● 录屏，第二行 颜色/大小/取消/置顶/完成，布局正常无裁切。
+- 设置校验：重复热键提示「快捷键 Alt+Shift+S 被重复使用…」、空模板提示「截图文件名模板不能为空」。
+- 日志巡检：仅存在预期内的硬件编码不可用回退 WARN（家机 `0xC00D6D60` → 软编 15 FPS），无未处理异常。
+- 已知待人工：合成键鼠对 WPF 全屏遮罩的键盘焦点不可靠（测试中 R/L/Ctrl+Z 等按键可能发往当时的前台窗口），标注绘制/撤销/长截图滚轮拼接仍需在真实操作下手动确认；本次未再强行注入键盘以免影响前台应用。

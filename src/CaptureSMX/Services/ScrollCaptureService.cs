@@ -175,9 +175,14 @@ namespace CaptureSMX.Services
         readonly Logger _log;
         readonly TextBlock _progress;
         IntPtr _hook = IntPtr.Zero;
+        IntPtr _kbdHook = IntPtr.Zero;
         LowLevelMouseProc _proc;
+        LowLevelKeyboardProc _kbdProc;
         const int WH_MOUSE_LL = 14;
+        const int WH_KEYBOARD_LL = 13;
         const int WM_MOUSEWHEEL = 0x020A;
+        const int WM_KEYDOWN = 0x0100;
+        const int WM_SYSKEYDOWN = 0x0104;
         public event Action FinishRequested;
         public event Action CancelRequested;
         public event Action WheelInRegion;
@@ -267,20 +272,51 @@ namespace CaptureSMX.Services
             try
             {
                 WindowPlacement.ExcludeFromCapture(this, _log);
-                var wa = MonitorService.FromPoint(new System.Drawing.Point(_region.X + _region.Width / 2, _region.Y + _region.Height / 2)).WorkArea;
+                _proc = HookProc;
+                _hook = SetWindowsHookEx(WH_MOUSE_LL, _proc, IntPtr.Zero, 0);
+                _kbdProc = KeyboardHookProc;
+                _kbdHook = SetWindowsHookExKbd(WH_KEYBOARD_LL, _kbdProc, IntPtr.Zero, 0);
+            }
+            catch (Exception ex) { _log?.Warn("ScrollCaptureBar init failed: " + ex.Message); }
+        }
+
+        protected override void OnContentRendered(EventArgs e)
+        {
+            base.OnContentRendered(e);
+            try
+            {
                 UpdateLayout();
-                int h = (int)Math.Round(ActualHeight);
+                var wa = MonitorService.FromPoint(new System.Drawing.Point(_region.X + _region.Width / 2, _region.Y + _region.Height / 2)).WorkArea;
                 var src = PresentationSource.FromVisual(this);
                 double dpi = 1.0;
                 if (src != null && src.CompositionTarget != null) dpi = src.CompositionTarget.TransformToDevice.M11;
-                int pw = (int)Math.Round(ActualWidth * dpi), ph = (int)Math.Round(ActualHeight * dpi);
+                int pw = Math.Max(1, (int)Math.Round(ActualWidth * dpi)), ph = Math.Max(1, (int)Math.Round(ActualHeight * dpi));
                 int x = wa.Left + (wa.Width - pw) / 2;
                 int y = wa.Top + 24;
                 WindowPlacement.SetPhysicalBounds(this, x, y, pw, ph);
-                _proc = HookProc;
-                _hook = SetWindowsHookEx(WH_MOUSE_LL, _proc, IntPtr.Zero, 0);
+                _log?.Info($"Scroll capture bar placed: phys=({x},{y},{pw},{ph}) dpi={dpi:F2}");
             }
-            catch (Exception ex) { _log?.Warn("ScrollCaptureBar init failed: " + ex.Message); }
+            catch (Exception ex) { _log?.Warn("ScrollCaptureBar placement failed: " + ex.Message); }
+        }
+
+        // 全局键盘钩子：用户滚动页面时焦点在别的窗口上，Enter / Esc 也要能结束或取消长截图
+        IntPtr KeyboardHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            try
+            {
+                if (nCode >= 0)
+                {
+                    int msg = wParam.ToInt32();
+                    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
+                    {
+                        int vk = Marshal.ReadInt32(lParam);
+                        if (vk == 0x0D) { FinishRequested?.Invoke(); return (IntPtr)1; }
+                        if (vk == 0x1B) { CancelRequested?.Invoke(); return (IntPtr)1; }
+                    }
+                }
+            }
+            catch { }
+            return CallNextHookEx(_kbdHook, nCode, wParam, lParam);
         }
 
         IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
@@ -305,7 +341,8 @@ namespace CaptureSMX.Services
         protected override void OnClosed(EventArgs e)
         {
             try { if (_hook != IntPtr.Zero) UnhookWindowsHookEx(_hook); } catch { }
-            _hook = IntPtr.Zero;
+            try { if (_kbdHook != IntPtr.Zero) UnhookWindowsHookEx(_kbdHook); } catch { }
+            _hook = IntPtr.Zero; _kbdHook = IntPtr.Zero;
             base.OnClosed(e);
         }
 
@@ -314,8 +351,11 @@ namespace CaptureSMX.Services
         [StructLayout(LayoutKind.Sequential)]
         struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData; public uint flags; public uint time; public IntPtr dwExtraInfo; }
         delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+        delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll", SetLastError = true)]
         static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+        [DllImport("user32.dll", EntryPoint = "SetWindowsHookEx", SetLastError = true)]
+        static extern IntPtr SetWindowsHookExKbd(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
         [DllImport("user32.dll")]
         static extern bool UnhookWindowsHookEx(IntPtr hhk);
         [DllImport("user32.dll")]

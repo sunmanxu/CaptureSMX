@@ -49,10 +49,13 @@ namespace CaptureSMX.Services
         public static string BuildFileName(string template, DateTime now)
         {
             string tpl = string.IsNullOrWhiteSpace(template) ? "Screenshot_{yyyyMMdd_HHmmss_fff}" : template.Trim();
-            string fmt = tpl.Replace("{", "").Replace("}", "");
-            string name;
-            try { name = now.ToString(fmt); }
-            catch { name = "Screenshot_" + now.ToString("yyyyMMdd_HHmmss_fff"); }
+            // 只把 {…} 里的内容当作日期格式串求值，花括号外的文字原样保留（不能整串套 DateTime.ToString：Screenshot 里的 S/h/m/t 会被当成时间格式符）
+            string name = System.Text.RegularExpressions.Regex.Replace(tpl, @"\{([^{}]*)\}", m =>
+            {
+                string fmt = m.Groups[1].Value;
+                if (fmt.Length == 0) return "";
+                try { return now.ToString(fmt); } catch { return m.Value; }
+            });
             foreach (char c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
             if (string.IsNullOrWhiteSpace(name)) name = "Screenshot_" + now.ToString("yyyyMMdd_HHmmss_fff");
             return name;

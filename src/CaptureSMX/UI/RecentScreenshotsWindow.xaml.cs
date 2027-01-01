@@ -309,8 +309,11 @@ namespace CaptureSMX.UI
         FrameworkElement BuildThumb(string path, RecentScreenshotStore store, bool isStagedRow)
         {
             bool isVideo = RecentScreenshotStore.IsVideo(path);
+            bool isGif = path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+            bool isAudio = path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase);
+            bool needsVideoFrame = isVideo && !isGif && !isAudio;
             BitmapSource thumb = null;
-            if (!isVideo)
+            if (!isVideo || isGif)
             {
                 try { thumb = LoadBitmap(path, 180); }
                 catch (Exception ex)
@@ -324,10 +327,10 @@ namespace CaptureSMX.UI
             {
                 Source = thumb,
                 Stretch = Stretch.UniformToFill,
-                Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible
+                Visibility = needsVideoFrame ? Visibility.Collapsed : Visibility.Visible
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            if (isVideo)
+            if (needsVideoFrame)
             {
                 // 视频先用占位图，排队用 MediaPlayer 抽一帧做缩略图（和左下角预览窗同一套渲染方式）
                 EnqueueVideoThumb(path, image);
@@ -755,12 +758,14 @@ namespace CaptureSMX.UI
             {
                 if (!File.Exists(path)) return;
                 bool isVideo = RecentScreenshotStore.IsVideo(path);
-                BitmapSource bmp = isVideo
+                bool isGif = path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+                bool isAudio = path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase);
+                BitmapSource bmp = (isVideo && !isGif && !isAudio)
                     ? (_videoThumbCache.TryGetValue(path, out var cached) ? cached : null)
                     : LoadBitmap(path, 720);
                 if (bmp == null) return;
                 HoverImage.Source = bmp;
-                HoverCaption.Text = System.IO.Path.GetFileName(path) + (isVideo ? " · 录屏" : "");
+                HoverCaption.Text = System.IO.Path.GetFileName(path) + (isGif ? " · GIF" : isAudio ? " · 录音" : isVideo ? " · 录屏" : "");
                 HoverPopup.PlacementTarget = target;
                 HoverPopup.Placement = PlacementMode.Top;
                 HoverPopup.HorizontalOffset = 0;
