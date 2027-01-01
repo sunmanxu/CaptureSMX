@@ -483,7 +483,7 @@ namespace CaptureSMX.UI
                 Thickness = Math.Max(1.5, CurrentStrokePhys),
                 FontSize = CurrentFontDip * scale
             };
-            if (kind == AnnotationKind.Pen || kind == AnnotationKind.Highlighter) a.Points.Add(p);
+            if (kind == AnnotationKind.Pen || kind == AnnotationKind.Highlighter || kind == AnnotationKind.Mosaic) a.Points.Add(p);
             _annotations.Add(a);
             _redo.Clear();
             _current = a;
@@ -633,8 +633,13 @@ namespace CaptureSMX.UI
             {
                 case AnnotationKind.Rect:
                 case AnnotationKind.Ellipse:
-                case AnnotationKind.Mosaic:
                     return Normalize(a.Start, a.End);
+                case AnnotationKind.Mosaic:
+                    {
+                        var mb = NormalizePointsBounds(a.Points);
+                        double r = MosaicBrushWidth(a) / 2.0;
+                        return InflateRect(mb, r);
+                    }
                 case AnnotationKind.Line:
                 case AnnotationKind.Arrow:
                     return Normalize(a.Start, a.End);
@@ -714,9 +719,16 @@ namespace CaptureSMX.UI
                 {
                     case AnnotationKind.Rect:
                     case AnnotationKind.Ellipse:
-                    case AnnotationKind.Mosaic:
                         if (InflateRect(Normalize(a.Start, a.End), tol).Contains(p)) return a;
                         break;
+                    case AnnotationKind.Mosaic:
+                        {
+                            double strokeTol = Math.Max(tol, MosaicBrushWidth(a) * 0.5);
+                            if (a.Points.Count == 1 && (p - a.Points[0]).Length <= strokeTol) return a;
+                            for (int j = 1; j < a.Points.Count; j++)
+                                if (DistanceToSegment(p, a.Points[j - 1], a.Points[j]) <= strokeTol) return a;
+                            break;
+                        }
                     case AnnotationKind.Line:
                     case AnnotationKind.Arrow:
                         if (DistanceToSegment(p, a.Start, a.End) <= tol) return a;
@@ -816,7 +828,7 @@ namespace CaptureSMX.UI
                 }
                 return;
             }
-            if (a.Kind == AnnotationKind.Pen || a.Kind == AnnotationKind.Highlighter)
+            if (a.Kind == AnnotationKind.Pen || a.Kind == AnnotationKind.Highlighter || a.Kind == AnnotationKind.Mosaic)
             {
                 var ob = NormalizePointsBounds(orig.Points);
                 if (ob.Width <= 0.01 && ob.Height <= 0.01) return;
@@ -830,7 +842,7 @@ namespace CaptureSMX.UI
                 }
                 return;
             }
-            if (a.Kind == AnnotationKind.Rect || a.Kind == AnnotationKind.Ellipse || a.Kind == AnnotationKind.Mosaic)
+            if (a.Kind == AnnotationKind.Rect || a.Kind == AnnotationKind.Ellipse)
             {
                 var ob = Normalize(orig.Start, orig.End);
                 var nb = ResizeBoxByHandle(ob, _annoHandle, dx, dy, _selection, Math.Max(4.0, 4.0 * LiveDpiScale));
@@ -929,7 +941,7 @@ namespace CaptureSMX.UI
                     {
                         if (_current == null) break;
                         Point cp = ClampToSelection(p);
-                        if (_current.Kind == AnnotationKind.Pen || _current.Kind == AnnotationKind.Highlighter)
+                        if (_current.Kind == AnnotationKind.Pen || _current.Kind == AnnotationKind.Highlighter || _current.Kind == AnnotationKind.Mosaic)
                         {
                             var last = _current.Points[_current.Points.Count - 1];
                             if ((cp - last).Length >= Math.Max(1.2, 1.2 * LiveDpiScale)) _current.Points.Add(cp);
@@ -1045,7 +1057,6 @@ namespace CaptureSMX.UI
                     {
                         case AnnotationKind.Rect:
                         case AnnotationKind.Ellipse:
-                        case AnnotationKind.Mosaic:
                             double w = Math.Abs(_current.End.X - _current.Start.X), h = Math.Abs(_current.End.Y - _current.Start.Y);
                             valid = w >= 4 && h >= 4;
                             break;
@@ -1056,6 +1067,9 @@ namespace CaptureSMX.UI
                         case AnnotationKind.Pen:
                         case AnnotationKind.Highlighter:
                             valid = _current.Points.Count >= 2;
+                            break;
+                        case AnnotationKind.Mosaic:
+                            valid = _current.Points.Count >= 1;
                             break;
                     }
                     if (!valid) _annotations.Remove(_current);
@@ -1968,9 +1982,14 @@ namespace CaptureSMX.UI
                     DrawNumberAnnotation(dc, a);
                     break;
                 case AnnotationKind.Mosaic:
-                    DrawMosaic(dc, Normalize(a.Start, a.End));
+                    DrawMosaic(dc, a);
                     break;
             }
+        }
+
+        double MosaicBrushWidth(Annotation a)
+        {
+            return Math.Max(8.0, (a?.Thickness ?? 3.0) * (22.0 / 3.0));
         }
 
         static void DrawPolyline(DrawingContext dc, List<Point> points, Pen pen)
@@ -2090,7 +2109,7 @@ namespace CaptureSMX.UI
         {
             if (_mosaicGrid != null) return;
             double scale = LiveDpiScale;
-            int block = Math.Max(6, (int)Math.Round(14 * scale));
+            int block = Math.Max(4, (int)Math.Round(8 * scale));
             var conv = new FormatConvertedBitmap(_frame.Image, PixelFormats.Bgra32, null, 0);
             int stride = _vw * 4;
             var pixels = new byte[stride * _vh];
@@ -2112,25 +2131,57 @@ namespace CaptureSMX.UI
             _mosaicW = gw; _mosaicH = gh; _mosaicBlock = block;
         }
 
-        void DrawMosaic(DrawingContext dc, Rect rect)
+        void DrawMosaic(DrawingContext dc, Annotation a)
         {
-            if (rect.Width < 1 || rect.Height < 1) return;
+            if (a == null || a.Points == null || a.Points.Count == 0) return;
             EnsureMosaic();
             int block = _mosaicBlock;
-            int x0 = Math.Max(0, (int)Math.Floor(rect.Left / block));
-            int y0 = Math.Max(0, (int)Math.Floor(rect.Top / block));
-            int x1 = Math.Min(_mosaicW - 1, (int)Math.Floor((rect.Right - 0.001) / block));
-            int y1 = Math.Min(_mosaicH - 1, (int)Math.Floor((rect.Bottom - 0.001) / block));
-            dc.PushClip(new RectangleGeometry(rect));
-            for (int by = y0; by <= y1; by++)
+            if (block <= 0) return;
+            double radius = MosaicBrushWidth(a) / 2.0;
+            if (radius <= 0.1) return;
+            var cells = new HashSet<int>();
+            double includeR = radius + block * 0.45;
+            double includeR2 = includeR * includeR;
+            int span = (int)Math.Ceiling(radius / block) + 1;
+            double step = Math.Max(2.0, Math.Min(radius * 0.6, block * 0.75));
+            void AddPoint(Point pt)
             {
-                for (int bx = x0; bx <= x1; bx++)
+                int pcx = (int)Math.Floor(pt.X / block);
+                int pcy = (int)Math.Floor(pt.Y / block);
+                int x0 = Math.Max(0, pcx - span), x1 = Math.Min(_mosaicW - 1, pcx + span);
+                int y0 = Math.Max(0, pcy - span), y1 = Math.Min(_mosaicH - 1, pcy + span);
+                for (int by = y0; by <= y1; by++)
                 {
-                    int rgb = _mosaicGrid[by * _mosaicW + bx];
-                    dc.DrawRectangle(GetRgbBrush(rgb), null, new Rect(bx * block, by * block, block + 0.6, block + 0.6));
+                    double cy = by * block + block * 0.5;
+                    double dy = cy - pt.Y;
+                    for (int bx = x0; bx <= x1; bx++)
+                    {
+                        double cx = bx * block + block * 0.5;
+                        double dx = cx - pt.X;
+                        if (dx * dx + dy * dy <= includeR2) cells.Add(by * _mosaicW + bx);
+                    }
                 }
             }
-            dc.Pop();
+            AddPoint(a.Points[0]);
+            for (int i = 1; i < a.Points.Count; i++)
+            {
+                Point p0 = a.Points[i - 1], p1 = a.Points[i];
+                double dist = (p1 - p0).Length;
+                if (dist <= 0.01) continue;
+                int n = Math.Max(1, (int)Math.Ceiling(dist / step));
+                for (int k = 1; k <= n; k++)
+                {
+                    double t = (double)k / n;
+                    AddPoint(new Point(p0.X + (p1.X - p0.X) * t, p0.Y + (p1.Y - p0.Y) * t));
+                }
+            }
+            foreach (int key in cells)
+            {
+                int by = key / _mosaicW;
+                int bx = key - by * _mosaicW;
+                int rgb = _mosaicGrid[key];
+                dc.DrawRectangle(GetRgbBrush(rgb), null, new Rect(bx * block, by * block, block + 0.6, block + 0.6));
+            }
         }
 
         void DrawRecordingCountdownChrome(DrawingContext dc)
