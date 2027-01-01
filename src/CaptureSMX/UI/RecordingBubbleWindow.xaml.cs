@@ -66,11 +66,12 @@ namespace CaptureSMX.UI
 
         void PlaceBubble()
         {
-            var primary = MonitorService.Enumerate().FirstOrDefault(m => m.IsPrimary) ?? _monitor;
-            if (primary == null) return;
+            // 录制气泡跟随录制所在的显示器（不再固定主屏右下角）
+            var target = _monitor ?? MonitorService.Enumerate().FirstOrDefault(m => m.IsPrimary);
+            if (target == null) return;
             // Visual-test hook only: normal runs always exclude the bubble from capture.
             bool exclude = Environment.GetEnvironmentVariable("CAPTURESMX_BUBBLE_VISUAL_TEST") != "1";
-            WindowPlacement.PlaceBottomRight(this, primary.WorkArea, 12, excludeFromCapture: exclude, _log);
+            WindowPlacement.PlaceBottomRight(this, target.WorkArea, 12, excludeFromCapture: exclude, _log);
         }
 
         public void SetStopping(string text = "保存中")

@@ -41,8 +41,22 @@ namespace CaptureSMX.UI
 
             ScreenshotHotkeyBox.Hotkey = _draft.ScreenshotHotkey;
             RecordHotkeyBox.Hotkey = _draft.RecordHotkey;
+            FullscreenHotkeyBox.Hotkey = _draft.FullscreenHotkey;
+            PauseRecordHotkeyBox.Hotkey = _draft.PauseRecordHotkey;
+            ToggleRecentHotkeyBox.Hotkey = _draft.ToggleRecentHotkey;
             ScreenshotHotkeyBox.HotkeyChanged += _ => StatusText.Text = "";
             RecordHotkeyBox.HotkeyChanged += _ => StatusText.Text = "";
+            FullscreenHotkeyBox.HotkeyChanged += _ => StatusText.Text = "";
+            PauseRecordHotkeyBox.HotkeyChanged += _ => StatusText.Text = "";
+            ToggleRecentHotkeyBox.HotkeyChanged += _ => StatusText.Text = "";
+            string fmt0 = (_draft.RecordFormat ?? "mp4").Trim().ToLowerInvariant();
+            RecordFormatCombo.SelectedIndex = fmt0 == "gif" ? 1 : fmt0 == "wav" ? 2 : 0;
+            CopyRecordingToggle.IsChecked = _draft.CopyRecordingToClipboard;
+            NameTemplateBox.Text = _draft.ScreenshotNameTemplate;
+            AutoSaveToggle.IsChecked = _draft.AutoSaveScreenshot;
+            PinFadeToggle.IsChecked = _draft.PinFadeOnBlur;
+            SelectComboByInt(RecentMaxCombo, _draft.RecentMaxItems, 1, fallbackComboIndex: 1);
+            SelectComboByInt(CleanupCombo, _draft.CleanupDays, 0, fallbackComboIndex: 0);
             ScreenshotDirBox.Text = _draft.ScreenshotDir;
             VideoDirBox.Text = _draft.VideoDir;
             FpsCombo.SelectedIndex = _draft.DefaultFps == 15 ? 0 : _draft.DefaultFps == 60 ? 2 : 1;
@@ -344,14 +358,35 @@ namespace CaptureSMX.UI
             }
         }
 
+        static void SelectComboByInt(ComboBox combo, int value, int defaultTag, int fallbackComboIndex)
+        {
+            if (combo == null) return;
+            int best = fallbackComboIndex;
+            for (int i = 0; i < combo.Items.Count; i++)
+            {
+                if (combo.Items[i] is ComboBoxItem ci && int.TryParse(ci.Tag?.ToString(), out int tag) && tag == value) { best = i; break; }
+            }
+            combo.SelectedIndex = Math.Clamp(best, 0, Math.Max(0, combo.Items.Count - 1));
+        }
+
         void Save_Click(object sender, RoutedEventArgs e)
         {
             StatusText.Text = "";
             var draft = _draft.Clone();
             draft.ScreenshotHotkey = ScreenshotHotkeyBox.Hotkey;
             draft.RecordHotkey = RecordHotkeyBox.Hotkey;
+            draft.FullscreenHotkey = FullscreenHotkeyBox.Hotkey;
+            draft.PauseRecordHotkey = PauseRecordHotkeyBox.Hotkey;
+            draft.ToggleRecentHotkey = ToggleRecentHotkeyBox.Hotkey;
             draft.ScreenshotDir = (ScreenshotDirBox.Text ?? "").Trim();
             draft.VideoDir = (VideoDirBox.Text ?? "").Trim();
+            draft.ScreenshotNameTemplate = (NameTemplateBox.Text ?? "").Trim();
+            draft.AutoSaveScreenshot = AutoSaveToggle.IsChecked == true;
+            draft.CopyRecordingToClipboard = CopyRecordingToggle.IsChecked == true;
+            draft.PinFadeOnBlur = PinFadeToggle.IsChecked == true;
+            if (RecordFormatCombo.SelectedItem is ComboBoxItem fmtItem) draft.RecordFormat = (fmtItem.Tag?.ToString() ?? "mp4").Trim().ToLowerInvariant();
+            if (RecentMaxCombo.SelectedItem is ComboBoxItem rmItem && int.TryParse(rmItem.Tag?.ToString(), out int rm)) draft.RecentMaxItems = rm;
+            if (CleanupCombo.SelectedItem is ComboBoxItem clItem && int.TryParse(clItem.Tag?.ToString(), out int cl)) draft.CleanupDays = cl;
             if (FpsCombo.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int fps)) draft.DefaultFps = fps;
             if (CountdownCombo.SelectedItem is ComboBoxItem cdItem && int.TryParse(cdItem.Tag?.ToString(), out int countdown)) draft.RecordCountdownSeconds = Math.Clamp(countdown, 0, 3);
             draft.ShowPointer = PointerToggle.IsChecked == true;

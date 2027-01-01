@@ -8,6 +8,9 @@ namespace CaptureSMX
     {
         public string ScreenshotHotkey { get; set; } = "Alt+Shift+S";
         public string RecordHotkey { get; set; } = "Alt+Shift+R";
+        public string FullscreenHotkey { get; set; } = "Alt+Shift+F";
+        public string PauseRecordHotkey { get; set; } = "Alt+Shift+P";
+        public string ToggleRecentHotkey { get; set; } = "Alt+Shift+A";
         public string ScreenshotDir { get; set; } = DefaultScreenshotDir();
         public string VideoDir { get; set; } = DefaultVideoDir();
         public int DefaultFps { get; set; } = 30;
@@ -20,6 +23,22 @@ namespace CaptureSMX
         public bool ShowPreviewAfterCapture { get; set; } = true;
         /// <summary>录屏开始前的倒计时秒数：0 = 关闭，1 / 2 / 3 秒。</summary>
         public int RecordCountdownSeconds { get; set; } = 1;
+        /// <summary>录屏格式：mp4（默认）/ gif / wav（仅音频）。</summary>
+        public string RecordFormat { get; set; } = "mp4";
+        /// <summary>录屏结束后把成品文件复制到剪贴板（可直接粘贴到聊天窗口 / 资源管理器）。</summary>
+        public bool CopyRecordingToClipboard { get; set; } = true;
+        /// <summary>截图 / 录屏完成后自动保存到磁盘；关闭后截图只复制到剪贴板不落盘（录屏始终保存）。</summary>
+        public bool AutoSaveScreenshot { get; set; } = true;
+        /// <summary>截图文件名模板（不含扩展名），支持 {yyyy} {MM} {dd} {HH} {mm} {ss} {fff}。</summary>
+        public string ScreenshotNameTemplate { get; set; } = "Screenshot_{yyyyMMdd_HHmmss_fff}";
+        /// <summary>最近截图 / 录屏列表最多保留条数。</summary>
+        public int RecentMaxItems { get; set; } = 12;
+        /// <summary>自动清理超过 N 天的截图 / 录屏（0 = 关闭）。</summary>
+        public int CleanupDays { get; set; } = 0;
+        /// <summary>贴图不透明度记忆（5%–100%）。</summary>
+        public double PinOpacity { get; set; } = 1.0;
+        /// <summary>贴图失去焦点 / 鼠标移出时自动变淡，悬停或激活时恢复。</summary>
+        public bool PinFadeOnBlur { get; set; } = true;
 
         public static string DefaultScreenshotDir()
         {
@@ -37,6 +56,9 @@ namespace CaptureSMX
             {
                 ScreenshotHotkey = ScreenshotHotkey,
                 RecordHotkey = RecordHotkey,
+                FullscreenHotkey = FullscreenHotkey,
+                PauseRecordHotkey = PauseRecordHotkey,
+                ToggleRecentHotkey = ToggleRecentHotkey,
                 ScreenshotDir = ScreenshotDir,
                 VideoDir = VideoDir,
                 DefaultFps = DefaultFps,
@@ -47,7 +69,15 @@ namespace CaptureSMX
                 TopMost = TopMost,
                 NumberLabelEnabled = NumberLabelEnabled,
                 ShowPreviewAfterCapture = ShowPreviewAfterCapture,
-                RecordCountdownSeconds = RecordCountdownSeconds
+                RecordCountdownSeconds = RecordCountdownSeconds,
+                RecordFormat = RecordFormat,
+                CopyRecordingToClipboard = CopyRecordingToClipboard,
+                AutoSaveScreenshot = AutoSaveScreenshot,
+                ScreenshotNameTemplate = ScreenshotNameTemplate,
+                RecentMaxItems = RecentMaxItems,
+                CleanupDays = CleanupDays,
+                PinOpacity = PinOpacity,
+                PinFadeOnBlur = PinFadeOnBlur
             };
         }
 
@@ -68,6 +98,26 @@ namespace CaptureSMX
                 errors.Add("默认帧率只能是 15 / 30 / 60 FPS。");
             if (RecordCountdownSeconds < 0 || RecordCountdownSeconds > 3)
                 errors.Add("录屏倒计时只能是 关闭 / 1 秒 / 2 秒 / 3 秒。");
+            var allHotkeys = new List<(string Label, string Value)>
+            {
+                ("截图快捷键", ScreenshotHotkey), ("录屏快捷键", RecordHotkey),
+                ("全屏截图快捷键", FullscreenHotkey), ("暂停/继续录屏快捷键", PauseRecordHotkey), ("最近栏快捷键", ToggleRecentHotkey)
+            };
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (label, value) in allHotkeys)
+            {
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                if (!Hotkey.TryParse(value, out _, out _)) { errors.Add($"{label}格式无效，请重新录制。"); continue; }
+                if (!seen.Add(value)) errors.Add($"快捷键 {value} 被重复使用，请保持各个快捷键互不相同。");
+            }
+            if (RecentMaxItems < 4 || RecentMaxItems > 100) errors.Add("最近列表保留条数只能在 4–100 之间。");
+            if (CleanupDays < 0 || CleanupDays > 3650) errors.Add("自动清理天数只能是 0–3650（0 表示关闭）。");
+            string fmt = (RecordFormat ?? "mp4").Trim().ToLowerInvariant();
+            if (fmt != "mp4" && fmt != "gif" && fmt != "wav") errors.Add("录屏格式只能是 MP4 / GIF / WAV（仅音频）。");
+            if (double.IsNaN(PinOpacity) || PinOpacity < 0.05 || PinOpacity > 1.0) errors.Add("贴图不透明度必须在 5%–100% 之间。");
+            string tpl = ScreenshotNameTemplate ?? "";
+            if (string.IsNullOrWhiteSpace(tpl)) errors.Add("截图文件名模板不能为空。");
+            else if (tpl.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) errors.Add("截图文件名模板不能包含 \\ / : * ? \" < > | 等非法字符。");
             return errors;
         }
     }

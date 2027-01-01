@@ -141,6 +141,8 @@
             <MenuItem Style="{StaticResource PinMenuItem}" Header="暂存（放到暂存栏）" Click="Stage_Click"/>
             <Separator Style="{StaticResource PinMenuSeparator}"/>
             <MenuItem x:Name="LockMenuItem" Style="{StaticResource PinMenuItem}" Header="锁定位置与尺寸" IsCheckable="True" Click="LockMenu_Click"/>
+            <MenuItem x:Name="TopmostMenuItem" Style="{StaticResource PinMenuItem}" Header="始终置顶" IsCheckable="True" IsChecked="True" Click="TopmostMenu_Click"/>
+            <MenuItem x:Name="FadeMenuItem" Style="{StaticResource PinMenuItem}" Header="失去焦点时自动变淡" IsCheckable="True" IsChecked="True" Click="FadeMenu_Click"/>
             <MenuItem Style="{StaticResource PinMenuItem}" Header="不透明度">
                 <MenuItem Style="{StaticResource PinMenuItem}" Header="100%" Tag="1.0" Click="OpacityPreset_Click"/>
                 <MenuItem Style="{StaticResource PinMenuItem}" Header="80%" Tag="0.8" Click="OpacityPreset_Click"/>

@@ -15,14 +15,14 @@ namespace CaptureSMX.Recording
         readonly Action<RecordingResult> _onSaved;
         readonly Action<Exception> _onFailed;
         readonly object _sync = new();
-        ScreenRecorder _active;
+        IRecorder _active;
         RecordingBubbleWindow _bubble;
         RecordingFrameWindow _frame;
         Task<bool> _stopTask;
 
         public bool IsRecording { get { lock (_sync) return _active != null; } }
         public bool IsStopping { get { lock (_sync) return _stopTask != null; } }
-        public ScreenRecorder Active { get { lock (_sync) return _active; } }
+        public IRecorder Active { get { lock (_sync) return _active; } }
         public bool IsPaused { get { var rec = Active; return rec != null && rec.IsPaused; } }
 
         public bool TogglePause()
@@ -65,10 +65,12 @@ namespace CaptureSMX.Recording
             {
                 string dir = settings.VideoDir;
                 Directory.CreateDirectory(dir);
+                string format = (settings.RecordFormat ?? "mp4").Trim().ToLowerInvariant();
+                string ext = format == "gif" ? ".gif" : format == "wav" ? ".wav" : ".mp4";
                 string baseName = "Recording_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
-                string path = Path.Combine(dir, baseName + ".mp4");
+                string path = Path.Combine(dir, baseName + ext);
                 int n = 1;
-                while (File.Exists(path)) path = Path.Combine(dir, $"{baseName}_{n++}.mp4");
+                while (File.Exists(path)) path = Path.Combine(dir, $"{baseName}_{n++}{ext}");
 
                 string micId = settings.MicrophoneDeviceId ?? "";
                 string micName = "";
@@ -88,8 +90,10 @@ namespace CaptureSMX.Recording
                     MicrophoneDeviceId = micId,
                     MicrophoneDeviceName = micName
                 };
-                _log?.Info($"Starting recording: region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={monitor.DisplayLabel} output={path} fps={options.Fps}");
-                var rec = new ScreenRecorder(options, _log);
+                _log?.Info($"Starting recording: region=({region.X},{region.Y},{region.Width},{region.Height}) monitor={monitor.DisplayLabel} output={path} fps={options.Fps} format={format}");
+                IRecorder rec = format == "gif" ? new GifRecorder(options, _log)
+                    : format == "wav" ? new AudioOnlyRecorder(options, _log)
+                    : new ScreenRecorder(options, _log);
                 try
                 {
                     await rec.StartAsync();
@@ -138,7 +142,7 @@ namespace CaptureSMX.Recording
 
         async Task<bool> StopCoreAsync()
         {
-            ScreenRecorder rec;
+            IRecorder rec;
             RecordingBubbleWindow bubble;
             RecordingFrameWindow frame;
             lock (_sync) { rec = _active; bubble = _bubble; frame = _frame; }

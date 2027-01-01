@@ -589,3 +589,22 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | --- | --- | --- |
 | 最近行菜单顺序 | `OpenThumbContextMenu` 中把「暂存」项从「编辑标注」之后移出，改到「复制文件路径」之后、末尾分隔线与「删除到回收站」之前（与暂存行「移出暂存」同一插槽，用 `if (isStagedRow) 移出暂存 else 暂存` 二选一）。实际右键最近行缩略图（`Screenshot_20270102_013732_398.png`）截图：打开 / 编辑标注 / 打开所在文件夹 / ─ / 复制图片 / 复制文件路径 / 暂存 / ─ / 删除到回收站，证据 `docs/evidence/tmp-menu-order.png`；录屏项同样为 打开播放 / 打开所在文件夹 / 复制文件路径 / 暂存 / 删除到回收站 | 通过 |
 | 两行菜单逐行对齐 | 右键暂存行缩略图（`Staged\Staged_20270102_014540_729.png`）截图：打开 / 编辑标注 / 打开所在文件夹 / ─ / 复制图片 / 复制文件路径 / 移出暂存 / ─ / 删除到回收站，证据 `docs/evidence/tmp-menu-staged.png`；「暂存」与「移出暂存」处于同一行高度，上下条目逐项一致 | 通过 |
+
+---
+
+## 2.35 v0.0.2 批量增强验证记录
+
+| 项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 构建 | `dotnet build -c Release -r win-x64` 0 个警告 0 个错误；`build.ps1 -Deploy -StopRunning -Run` 部署启动成功 | 通过 |
+| 设置窗口新项 | 新增 5 个热键框、录屏格式 / 完成后复制成品开关、文件名模板 / 自动保存开关、最近栏条数 / 自动清理 / 贴图失焦变淡；实际打开设置窗口截图 `docs/evidence/settings-new.png`：快捷键 5 行、保存位置新行均正常排版，无裁切 | 通过 |
+| 启动 & 热键注册 | 日志：`Hotkey registered: 截图快捷键 = Ctrl+Alt+A / 录屏快捷键 = Ctrl+Alt+B / 全屏截图快捷键 = Alt+Shift+F / 暂停/继续录屏快捷键 = Alt+Shift+P / 最近栏快捷键 = Alt+Shift+A`，`CaptureSMX 0.0.2 started` | 通过 |
+| OCR 运行时 | 从发布目录反射加载 `CaptureSMX.Services.OcrService`，对含中文的窗口截图（1800×1400，超 2600 上限自动缩放路径另行处理）调用 `RecognizeAsync`：返回 1404 字符，正确识别「点播源收纳软件 / AI 生成可能有误请核实 / 新工作任务 / 工作台 / 插件・技能 / 资料库」等文本，未抛异常（WinRT `Windows.Media.Ocr` 投影在 .NET 8 下可用） | 通过 |
+| GIF 录制器 | 反射调用 `GifRecorder`：400×300 区域 @10 FPS，录制 1.3s 后 `StopAsync` → 420882 字节，时长 1.4s、14 帧，`GifBitmapEncoder` 正常写出循环 GIF | 通过 |
+| WAV 仅音频录制器 | 反射调用 `AudioOnlyRecorder`（仅系统声音，静音桌面）：Start→1.2s→Stop → 写出 48 kHz / 16-bit 立体声 WAV，头部正常、可播放（结束时按实际时长补静音对齐） | 通过 |
+| 滚动长截图 | 已实现 `ScrollCaptureService`（低层鼠标钩子监听选区内向下滚轮 → 停稳抓帧 → 末 28 行模板匹配求纵向偏移 → 追加新增行，上限 20000 px）与顶部提示条；代码编译通过，**尚未**用真实滚动页面做端到端人机验证 | 待实测 |
+| 撤销 / 重做升级 | 改为快照栈（`_undoStack` / `_redoStack`，最多 100 步），在新增、拖拽改点 / 改尺寸、改色、改大小、文字 / 序号提交、删除处压栈，新增 / 删除不再走旧 `Stack<Annotation>`；编译通过，交互手感待用户实测 | 待实测 |
+| 贴图增强 | 右键新增「始终置顶」「失去焦点时自动变淡」开关，不透明度变更经 `OpacityChanged` 写回 `settings.json` 并在新建贴图时沿用；托盘新增「关闭全部贴图」；失焦淡出 35%（`RootGrid.Opacity` 动画 140ms） | 已实现，待实测 |
+| 录制气泡跟随录制屏 | `RecordingBubbleWindow.PlaceBubble` 改用构造传入的录制显示器 `_monitor.WorkArea`（不再固定主屏） | 本机单屏验证通过 |
+| 混合 DPI 多显示器 | 本机为单显示器 4K 200%，无法构造混合 DPI 环境；代码层已保证新气泡使用录制屏工作区，贴图 / 悬浮栏 / 编辑窗跨 DPI 移动未做实机验证 | 受环境限制未测 |
+| 录制中调整选区 | MP4 走 WGC + MediaTranscoder 固定裁剪尺寸（`_cropX/_cropY/_outW/_outH` 在启动时确定并写入输出配置），本版暂未实现录制中改选区 | 未实现（保留说明） |

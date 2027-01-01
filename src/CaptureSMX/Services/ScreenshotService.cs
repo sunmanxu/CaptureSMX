@@ -46,14 +46,26 @@ namespace CaptureSMX.Services
             }
         }
 
-        public string SavePng(BitmapSource image, string directory, out string error)
+        public static string BuildFileName(string template, DateTime now)
+        {
+            string tpl = string.IsNullOrWhiteSpace(template) ? "Screenshot_{yyyyMMdd_HHmmss_fff}" : template.Trim();
+            string fmt = tpl.Replace("{", "").Replace("}", "");
+            string name;
+            try { name = now.ToString(fmt); }
+            catch { name = "Screenshot_" + now.ToString("yyyyMMdd_HHmmss_fff"); }
+            foreach (char c in System.IO.Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+            if (string.IsNullOrWhiteSpace(name)) name = "Screenshot_" + now.ToString("yyyyMMdd_HHmmss_fff");
+            return name;
+        }
+
+        public string SavePng(BitmapSource image, string directory, out string error, string nameTemplate = null)
         {
             error = null;
             try
             {
                 if (string.IsNullOrWhiteSpace(directory)) throw new InvalidOperationException("截图保存目录为空。");
                 Directory.CreateDirectory(directory);
-                string baseName = "Screenshot_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+                string baseName = BuildFileName(nameTemplate, DateTime.Now);
                 string path = Path.Combine(directory, baseName + ".png");
                 int n = 1;
                 while (File.Exists(path)) path = Path.Combine(directory, $"{baseName}_{n++}.png");

@@ -56,6 +56,11 @@ namespace CaptureSMX.UI
         public List<AnnotationSnapshot> CurrentAnnotations => _annotations != null ? new List<AnnotationSnapshot>(_annotations) : new List<AnnotationSnapshot>();
         public event Action<PinnedImageWindow> EditRequested;
         public event Action<PinnedImageWindow> StageRequested;
+        public event Action<double> OpacityChanged;
+        public event Action<bool> FadeOnBlurChanged;
+        bool _fadeOnBlur = true;
+        bool _topmostOn = true;
+        bool _fadingNow;
 
         public void HideForEdit()
         {
@@ -67,7 +72,7 @@ namespace CaptureSMX.UI
             if (editedImage != null)
                 UpdateContent(editedImage, editedBaseImage ?? _baseImage ?? editedImage, editedAnnotations ?? _annotations ?? new List<AnnotationSnapshot>());
             Show();
-            Topmost = true;
+            Topmost = _topmostOn;
             Dispatcher.BeginInvoke(new Action(() => { try { Activate(); Focus(); } catch { } }), DispatcherPriority.ApplicationIdle);
         }
 
@@ -93,9 +98,11 @@ namespace CaptureSMX.UI
             return b;
         }
 
-        public PinnedImageWindow(BitmapSource image, BitmapSource baseImage, List<AnnotationSnapshot> annotations, System.Drawing.Rectangle region, double dpiScale, string defaultDir, Logger log)
+        public PinnedImageWindow(BitmapSource image, BitmapSource baseImage, List<AnnotationSnapshot> annotations, System.Drawing.Rectangle region, double dpiScale, string defaultDir, Logger log, double initialOpacity = 1.0, bool fadeOnBlur = true)
         {
             InitializeComponent();
+            _fadeOnBlur = fadeOnBlur;
+            Opacity = Math.Clamp(initialOpacity, 0.05, 1.0);
             _image = image ?? throw new ArgumentNullException(nameof(image));
             _baseImage = baseImage ?? image;
             _annotations = annotations != null ? new List<AnnotationSnapshot>(annotations) : new List<AnnotationSnapshot>();
@@ -123,7 +130,14 @@ namespace CaptureSMX.UI
 
             ContentHost.SizeChanged += (s, e) => UpdateContentClip();
             Loaded += OnPinLoaded;
-            MouseLeave += (s, e) => { if (_dragMode == DragMode.None) HoverBar.Visibility = Visibility.Collapsed; };
+            MouseLeave += (s, e) =>
+            {
+                if (_dragMode == DragMode.None) HoverBar.Visibility = Visibility.Collapsed;
+                UpdateFade();
+            };
+            MouseEnter += (s, e) => UpdateFade();
+            Activated += (s, e) => UpdateFade();
+            Deactivated += (s, e) => UpdateFade();
             UpdateHoverBarForSize();
         }
 
@@ -491,6 +505,54 @@ namespace CaptureSMX.UI
             Opacity = op;
             ShowStatus($"不透明度 {op * 100:F0}%");
             _log?.Info($"Pin opacity: {op * 100:F0}%");
+            try { OpacityChanged?.Invoke(op); } catch { }
+        }
+
+        /// <summary>失去焦点且鼠标不在贴图上时让画面变淡（不改变用户设定的不透明度），悬停 / 激活 / 拖动时恢复。</summary>
+        void UpdateFade()
+        {
+            if (!_ready) return;
+            bool shouldFade = _fadeOnBlur && !IsActive && !IsMouseOver && _dragMode == DragMode.None
+                && (ContextMenu == null || !ContextMenu.IsOpen);
+            if (shouldFade == _fadingNow) return;
+            _fadingNow = shouldFade;
+            double target = shouldFade ? 0.35 : 1.0;
+            var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(140));
+            RootGrid.BeginAnimation(OpacityProperty, anim);
+            _log?.Info("Pin fade on blur: " + shouldFade);
+        }
+
+        /// <summary>设置里改了贴图默认不透明度 / 失焦变淡后同步到已打开的贴图。</summary>
+        public void ApplySettings(double opacity, bool fadeOnBlur)
+        {
+            _fadeOnBlur = fadeOnBlur;
+            Opacity = Math.Clamp(opacity, 0.05, 1.0);
+            FadeMenuItem.IsChecked = fadeOnBlur;
+            FadeOnBlurChanged?.Invoke(fadeOnBlur);
+            UpdateFade();
+        }
+
+        void ToggleTopmost()
+        {
+            _topmostOn = !_topmostOn;
+            Topmost = _topmostOn;
+            TopmostMenuItem.IsChecked = _topmostOn;
+            ShowStatus(_topmostOn ? "已恢复置顶（始终显示在最上层）" : "已取消置顶（可被其他窗口盖住）");
+            _log?.Info("Pin topmost: " + _topmostOn);
+            Dispatcher.BeginInvoke(new Action(FocusPin), DispatcherPriority.Input);
+        }
+
+        void TopmostMenu_Click(object sender, RoutedEventArgs e) => ToggleTopmost();
+
+        void FadeMenu_Click(object sender, RoutedEventArgs e)
+        {
+            _fadeOnBlur = !_fadeOnBlur;
+            FadeMenuItem.IsChecked = _fadeOnBlur;
+            ShowStatus(_fadeOnBlur ? "已开启：失去焦点时自动变淡" : "已关闭：失去焦点时变淡");
+            _log?.Info("Pin fade on blur: " + _fadeOnBlur);
+            try { FadeOnBlurChanged?.Invoke(_fadeOnBlur); } catch { }
+            UpdateFade();
+            Dispatcher.BeginInvoke(new Action(FocusPin), DispatcherPriority.Input);
         }
 
         void SetLocked(bool locked)
@@ -697,6 +759,9 @@ namespace CaptureSMX.UI
         void ContextMenu_Opened(object sender, RoutedEventArgs e)
         {
             LockMenuItem.IsChecked = _locked;
+            TopmostMenuItem.IsChecked = _topmostOn;
+            FadeMenuItem.IsChecked = _fadeOnBlur;
+            UpdateFade();
         }
 
         protected override void OnClosed(EventArgs e)

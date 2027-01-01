@@ -352,7 +352,7 @@
                         <Image Width="20" Height="20" Source="pack://application:,,,/Assets/capturesmx.png" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <TextBlock Text="CaptureSMX" Foreground="#F2F6FC" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,0"/>
                         <TextBlock Text="设置" Foreground="{StaticResource SubB}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0"/>
-                        <TextBlock x:Name="VersionText" Text="v0.0.1" Foreground="{StaticResource DimB}" FontSize="11" VerticalAlignment="Center" Margin="8,1,0,0"/>
+                        <TextBlock x:Name="VersionText" Text="v0.0.2" Foreground="{StaticResource DimB}" FontSize="11" VerticalAlignment="Center" Margin="8,1,0,0"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0">
                         <ToggleButton x:Name="PinButton" Style="{StaticResource PinBtn}" Content="&#xE718;" ToolTip="窗口置顶" AutomationProperties.AutomationId="PinButton" Click="PinButton_Click"/>
@@ -391,7 +391,37 @@
                                     <local:HotkeyBox x:Name="RecordHotkeyBox" Grid.Column="1" Margin="0,0,14,0" AutomationProperties.AutomationId="RecordHotkeyBox"/>
                                     <TextBlock Text="默认 Alt+Shift+R" Style="{StaticResource HintText}" Grid.Column="2"/>
                                 </Grid>
-                                <TextBlock Text="全屏截图、全屏录屏和指定显示器录屏在托盘菜单中触发。若组合键已被其他程序占用，保存时会给出提示。" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="155"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="全屏截图" Style="{StaticResource RowLabel}"/>
+                                    <local:HotkeyBox x:Name="FullscreenHotkeyBox" Grid.Column="1" Margin="0,0,14,0" AutomationProperties.AutomationId="FullscreenHotkeyBox"/>
+                                    <TextBlock Text="默认 Alt+Shift+F；清空组合表示不启用" Style="{StaticResource HintText}" Grid.Column="2"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="155"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="暂停 / 继续录屏" Style="{StaticResource RowLabel}"/>
+                                    <local:HotkeyBox x:Name="PauseRecordHotkeyBox" Grid.Column="1" Margin="0,0,14,0" AutomationProperties.AutomationId="PauseRecordHotkeyBox"/>
+                                    <TextBlock Text="默认 Alt+Shift+P；仅录屏进行中生效" Style="{StaticResource HintText}" Grid.Column="2"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="155"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="显示 / 收起最近栏" Style="{StaticResource RowLabel}"/>
+                                    <local:HotkeyBox x:Name="ToggleRecentHotkeyBox" Grid.Column="1" Margin="0,0,14,0" AutomationProperties.AutomationId="ToggleRecentHotkeyBox"/>
+                                    <TextBlock Text="默认 Alt+Shift+A" Style="{StaticResource HintText}" Grid.Column="2"/>
+                                </Grid>
+                                <TextBlock Text="全屏录屏和指定显示器录屏在托盘菜单中触发。若组合键已被其他程序占用，保存时会给出提示。" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 
@@ -408,6 +438,26 @@
                                     <TextBlock Text="截图目录" Style="{StaticResource RowLabel}"/>
                                     <TextBox x:Name="ScreenshotDirBox" Grid.Column="1" Style="{StaticResource InputBox}" Margin="0,0,10,0" AutomationProperties.AutomationId="ScreenshotDirBox"/>
                                     <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="浏览…" Click="BrowseScreenshot_Click" AutomationProperties.AutomationId="BrowseScreenshotButton"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="截图文件名模板" Style="{StaticResource RowLabel}"/>
+                                    <TextBox x:Name="NameTemplateBox" Grid.Column="1" Style="{StaticResource InputBox}" Margin="0,0,10,0" AutomationProperties.AutomationId="NameTemplateBox"/>
+                                    <TextBlock Grid.Column="2" Text="可用 {yyyy} {MM} {dd} {HH} {mm} {ss} {fff}" Style="{StaticResource HintText}" VerticalAlignment="Center"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="截图自动保存到磁盘" Style="{StaticResource RowLabel}"/>
+                                    <CheckBox x:Name="AutoSaveToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="AutoSaveToggle"/>
+                                    <TextBlock Grid.Column="2" Text="开启：完成即存为 PNG 并复制；关闭：只复制到剪贴板、不生成文件（录屏始终保存）" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
                                 </Grid>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -432,13 +482,27 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
+                                    <TextBlock Text="录屏格式" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="RecordFormatCombo" Grid.Column="1" Width="160" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="RecordFormatCombo">
+                                        <ComboBoxItem Content="MP4 视频（H.264 + AAC）" Tag="mp4"/>
+                                        <ComboBoxItem Content="GIF 动图（≤15 FPS）" Tag="gif"/>
+                                        <ComboBoxItem Content="WAV 仅音频" Tag="wav"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="GIF 最大宽度 800px；WAV 为 48 kHz 立体声" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
                                     <TextBlock Text="默认帧率" Style="{StaticResource RowLabel}"/>
                                     <ComboBox x:Name="FpsCombo" Grid.Column="1" Width="160" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="FpsCombo">
                                         <ComboBoxItem Content="15 FPS" Tag="15"/>
                                         <ComboBoxItem Content="30 FPS" Tag="30"/>
                                         <ComboBoxItem Content="60 FPS" Tag="60"/>
                                     </ComboBox>
-                                    <TextBlock Grid.Column="2" Text="输出 H.264 MP4 + AAC 音频" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                    <TextBlock Grid.Column="2" Text="MP4 输出 H.264 + AAC 音频；GIF 最高按 15 FPS 抓帧" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
                                 </Grid>
                                 <Grid Margin="0,0,0,9">
                                     <Grid.ColumnDefinitions>
@@ -463,13 +527,24 @@
                                     <TextBlock Text="录制鼠标指针" Style="{StaticResource RowLabel}"/>
                                     <CheckBox x:Name="PointerToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="PointerToggle"/>
                                 </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="录制系统声音" Style="{StaticResource RowLabel}"/>
+                                    <CheckBox x:Name="SystemAudioToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="SystemAudioToggle"/>
+                                </Grid>
                                 <Grid Margin="0,0,0,9">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="120"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="录制系统声音" Style="{StaticResource RowLabel}"/>
-                                    <CheckBox x:Name="SystemAudioToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="SystemAudioToggle"/>
+                                    <TextBlock Text="完成后复制成品文件" Style="{StaticResource RowLabel}"/>
+                                    <CheckBox x:Name="CopyRecordingToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="CopyRecordingToggle"/>
+                                    <TextBlock Grid.Column="2" Text="录屏 / GIF / 录音保存后把成品文件放进剪贴板，可直接粘贴到聊天或资源管理器" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
                                 </Grid>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -513,7 +588,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="TxtUpdateDetail" Text="当前 v0.0.1" Foreground="{StaticResource DimB}" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" AutomationProperties.AutomationId="TxtUpdateDetail"/>
+                                    <TextBlock x:Name="TxtUpdateDetail" Text="当前 v0.0.2" Foreground="{StaticResource DimB}" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" AutomationProperties.AutomationId="TxtUpdateDetail"/>
                                     <Button x:Name="BtnUpdateNotes" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="更新内容" Height="30" Padding="13,0" Margin="0,0,8,0" Click="UpdateNotes_Click" AutomationProperties.AutomationId="BtnUpdateNotes"/>
                                     <Button x:Name="BtnUpdateAction" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="检查更新" Height="30" Padding="14,0" Click="UpdateAction_Click" AutomationProperties.AutomationId="BtnUpdateAction"/>
                                 </Grid>
@@ -553,6 +628,48 @@
                                     <TextBlock Text="完成后悬浮预览" Style="{StaticResource RowLabel}"/>
                                     <CheckBox x:Name="PreviewToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="PreviewToggle"/>
                                     <TextBlock Grid.Column="2" Text="截图或录屏完成后在左下角显示小窗，可拖拽图片 / 文件到其他程序" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="最近栏保留条数" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="RecentMaxCombo" Grid.Column="1" Width="140" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="RecentMaxCombo">
+                                        <ComboBoxItem Content="8 条" Tag="8"/>
+                                        <ComboBoxItem Content="12 条（默认）" Tag="12"/>
+                                        <ComboBoxItem Content="20 条" Tag="20"/>
+                                        <ComboBoxItem Content="30 条" Tag="30"/>
+                                        <ComboBoxItem Content="50 条" Tag="50"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="每行一屏最多显示 8 个缩略图，超出后滚轮左右滑动查看" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="自动清理旧文件" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="CleanupCombo" Grid.Column="1" Width="140" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="CleanupCombo">
+                                        <ComboBoxItem Content="关闭" Tag="0"/>
+                                        <ComboBoxItem Content="超过 7 天" Tag="7"/>
+                                        <ComboBoxItem Content="超过 30 天" Tag="30"/>
+                                        <ComboBoxItem Content="超过 90 天" Tag="90"/>
+                                        <ComboBoxItem Content="超过 180 天" Tag="180"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="启动 / 保存设置时把截图与录屏目录里超期的文件移入回收站（暂存目录不动）" Style="{StaticResource HintText}" Margin="14,0,0,0" TextWrapping="Wrap"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="贴图失焦自动变淡" Style="{StaticResource RowLabel}"/>
+                                    <CheckBox x:Name="PinFadeToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="PinFadeToggle"/>
+                                    <TextBlock Grid.Column="2" Text="贴图窗口失去焦点且鼠标不在上面时淡到 35%，悬停或激活时恢复；不改变手动设定的不透明度" Style="{StaticResource HintText}" Margin="14,0,0,0" TextWrapping="Wrap"/>
                                 </Grid>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>

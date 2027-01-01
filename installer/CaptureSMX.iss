@@ -3,7 +3,7 @@
 ; 说明：使用自包含发布目录 dist\CaptureSMX-install（无需目标机预装 .NET 运行时）
 
 #define MyAppName "CaptureSMX"
-#define MyAppVersion "0.0.1"
+#define MyAppVersion "0.0.2"
 #define MyAppPublisher "SUNMANXU"
 #define MyAppExeName "CaptureSMX.exe"
 #define MyAppId "{{7A5C4E2B-3D61-4E8F-9C1A-2B6D8E4F0A71}"

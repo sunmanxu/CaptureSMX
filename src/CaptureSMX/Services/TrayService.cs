@@ -336,6 +336,9 @@ namespace CaptureSMX.Services
             _stopItem = AddItem("停止录屏", "\uEE83", "stop");
             AddSeparator();
             AddItem("最近截图", "\uEBDE", "show-recent");
+            AddItem("关闭全部贴图", "\uE840", "close-pins");
+            AddItem("打开截图文件夹", "\uE838", "open-screenshot-dir");
+            AddItem("打开录屏文件夹", "\uE714", "open-video-dir");
             AddItem("检查更新...", "\uE72C", "update");
             AddItem("设置...", "\uE713", "settings");
             _autoStartItem = AddItem("开机自启", "\uE7E8", "toggle-autostart");
@@ -352,7 +355,7 @@ namespace CaptureSMX.Services
                 ForeColor = TrayMenuColors.Muted
             };
             _menu.Items.Add(_usageItem);
-            AddItem("清空截图与录屏", "\uEB2E", "clear-cache");
+            AddItem("清空截图与录屏（进回收站）", "\uEB2E", "clear-cache");
             AddSeparator();
             AddItem("退出 CaptureSMX", "\uE711", "exit", "danger");
 

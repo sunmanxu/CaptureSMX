@@ -58,7 +58,9 @@ namespace CaptureSMX.UI
         Rect _dragStartSelection;
         int _resizeHandle = -1;
         readonly List<Annotation> _annotations = new();
-        readonly Stack<Annotation> _redo = new();
+        readonly List<List<Annotation>> _undoStack = new();
+        readonly List<List<Annotation>> _redoStack = new();
+        List<Annotation> _dragCheckpoint;
         Annotation _current;
         string _brushHex = "#FF5A5A";
         int _sizeIndex = 1;
@@ -113,6 +115,7 @@ namespace CaptureSMX.UI
         public BitmapSource ResultBaseImage { get; private set; }
         public List<AnnotationSnapshot> ResultAnnotations { get; private set; } = new();
         public Rectangle SelectedRegion { get; private set; }
+        public Rectangle? LongCaptureRegion { get; private set; }
         public MonitorInfo SelectedMonitor { get; private set; }
         public bool IsEditMode => _editMode;
         public string EditPath => _editPath;
@@ -509,6 +512,7 @@ namespace CaptureSMX.UI
                         }
                         _selectedAnnotation = hit;
                         _annoDragOrig = CloneAnnotation(hit);
+                        _dragCheckpoint = SnapshotAnnotations();
                         _annoHandle = HitAnnotationHandle(hit, p);
                         if (hit.Kind == AnnotationKind.Number && !string.IsNullOrWhiteSpace(hit.Label) && GetNumberLabelRect(hit).Contains(p))
                             _annoHandle = 1;
@@ -625,9 +629,10 @@ namespace CaptureSMX.UI
                 FontSize = CurrentFontDip * scale
             };
             if (kind == AnnotationKind.Pen || kind == AnnotationKind.Highlighter || kind == AnnotationKind.Mosaic) a.Points.Add(p);
+            PushUndoSnapshot();
             _annotations.Add(a);
-            _redo.Clear();
             _current = a;
+            _dragCheckpoint = null;
             _drag = DragKind.Draw;
             UpdateUndoButtons();
             Surface.Redraw();
@@ -650,8 +655,8 @@ namespace CaptureSMX.UI
                 Thickness = Math.Max(1.5, CurrentStrokePhys),
                 FontSize = CurrentFontDip * scale
             };
+            PushUndoSnapshot();
             _annotations.Add(a);
-            _redo.Clear();
             if (_numberLabelEnabled) BeginNumberLeader(a);
             UpdateUndoButtons();
             Surface.Redraw();
@@ -1212,6 +1217,7 @@ namespace CaptureSMX.UI
             if (drag == DragKind.EditAnnotation)
             {
                 _drag = DragKind.None;
+                CommitDragCheckpoint();
                 _annoDragOrig = null;
                 _annoHandle = -1;
                 UpdateFloatingUi();
@@ -1244,7 +1250,11 @@ namespace CaptureSMX.UI
                             valid = _current.Points.Count >= 1;
                             break;
                     }
-                    if (!valid) _annotations.Remove(_current);
+                    if (!valid)
+                    {
+                        _annotations.Remove(_current);
+                        if (_undoStack.Count > 0) _undoStack.RemoveAt(_undoStack.Count - 1);
+                    }
                 }
                 _current = null;
                 _drag = DragKind.None;
@@ -1500,6 +1510,7 @@ namespace CaptureSMX.UI
                 if (_numberLabelEditing) NumberLabelEditor.Foreground = GetBrush(_brushHex);
                 if (_selectedAnnotation != null && !_textEditing && !_numberLabelEditing)
                 {
+                    PushUndoSnapshot();
                     _selectedAnnotation.ColorHex = _brushHex;
                     Surface.Redraw();
                 }
@@ -1516,6 +1527,7 @@ namespace CaptureSMX.UI
                 if (_numberLabelEditing) NumberLabelEditor.FontSize = CurrentLabelEditorFontDip;
                 if (_selectedAnnotation != null && !_textEditing && !_numberLabelEditing)
                 {
+                    PushUndoSnapshot();
                     var a = _selectedAnnotation;
                     a.Thickness = Math.Max(1.5, 3.0 * SizeFactor * LiveDpiScale);
                     if (a.Kind == AnnotationKind.Text || a.Kind == AnnotationKind.Number)
@@ -1532,24 +1544,122 @@ namespace CaptureSMX.UI
         void Record_Click(object sender, RoutedEventArgs e) => ConfirmRecord();
         void Pin_Click(object sender, RoutedEventArgs e) => ConfirmPin();
 
-        void Undo()
+        async void Ocr_Click(object sender, RoutedEventArgs e)
         {
-            if (_textEditing || _numberLabelEditing || _numberLeaderPlacing || _current != null || _annotations.Count == 0) return;
-            var last = _annotations[_annotations.Count - 1];
-            _annotations.RemoveAt(_annotations.Count - 1);
-            _redo.Push(last);
-            if (ReferenceEquals(_selectedAnnotation, last)) _selectedAnnotation = null;
+            if (!_hasSelection || _recordingCountdown) return;
+            if (_textEditing) CommitText();
+            if (_numberLabelEditing) CommitNumberLabel();
+            BitmapSource img = null;
+            try { img = ComposeSelectionBase(); }
+            catch (Exception ex) { _log?.Error("OCR 取图失败", ex); return; }
+            if (img == null) return;
+            var win = new OcrResultWindow(_log);
+            try { win.Owner = this; } catch { }
+            win.Show();
+            try
+            {
+                string text = await OcrService.RecognizeAsync(img);
+                win.SetResult(text);
+                _log?.Info($"OCR finished: chars={text?.Length ?? 0}");
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("文字识别失败", ex);
+                try { win.SetError("识别失败：" + ex.Message); } catch { }
+            }
+        }
+
+        void LongShot_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_hasSelection || _recordingCountdown || _editMode) return;
+            if (_textEditing) CommitText();
+            if (_numberLabelEditing) CommitNumberLabel();
+            var r = SelectionToGlobal();
+            if (r.Width < 40 || r.Height < 40) return;
+            LongCaptureRegion = r;
+            Action = CaptureAction.None;
+            DialogResult = false;
+            Close();
+        }
+
+        // ---- 全量快照式撤销 / 重做：覆盖新增、移动、缩放、改色、改大小、改文字 / 序号、删除等所有标注改动 ----
+
+        List<Annotation> SnapshotAnnotations() => _annotations.Select(CloneAnnotation).ToList();
+
+        static bool AnnotationEquals(Annotation a, Annotation b)
+        {
+            if (a == null || b == null) return ReferenceEquals(a, b);
+            if (a.Kind != b.Kind || a.Start != b.Start || a.End != b.End || a.Text != b.Text || a.Label != b.Label
+                || a.ColorHex != b.ColorHex || Math.Abs(a.Thickness - b.Thickness) > 0.001 || Math.Abs(a.FontSize - b.FontSize) > 0.001) return false;
+            if (a.Points.Count != b.Points.Count) return false;
+            for (int i = 0; i < a.Points.Count; i++) if (a.Points[i] != b.Points[i]) return false;
+            return true;
+        }
+
+        static bool StateEquals(List<Annotation> x, List<Annotation> y)
+        {
+            if (ReferenceEquals(x, y)) return true;
+            if (x == null || y == null || x.Count != y.Count) return false;
+            for (int i = 0; i < x.Count; i++) if (!AnnotationEquals(x[i], y[i])) return false;
+            return true;
+        }
+
+        void PushUndoSnapshot()
+        {
+            _undoStack.Add(SnapshotAnnotations());
+            if (_undoStack.Count > 100) _undoStack.RemoveAt(0);
+            _redoStack.Clear();
+            UpdateUndoButtons();
+        }
+
+        void CommitDragCheckpoint()
+        {
+            var cp = _dragCheckpoint;
+            _dragCheckpoint = null;
+            if (cp == null) return;
+            if (StateEquals(cp, _annotations)) return;
+            _undoStack.Add(cp);
+            if (_undoStack.Count > 100) _undoStack.RemoveAt(0);
+            _redoStack.Clear();
+            UpdateUndoButtons();
+        }
+
+        void RestoreSnapshot(List<Annotation> snapshot)
+        {
+            _annotations.Clear();
+            if (snapshot != null) _annotations.AddRange(snapshot.Select(CloneAnnotation));
+            _current = null;
+            _pendingNumber = null;
+            _selectedAnnotation = null;
+            _annoDragOrig = null;
+            _annoHandle = -1;
+            _drag = DragKind.None;
             UpdateUndoButtons();
             Surface.Redraw();
         }
 
+        void Undo()
+        {
+            if (_textEditing || _numberLabelEditing || _numberLeaderPlacing || _current != null || _drag != DragKind.None || _undoStack.Count == 0) return;
+            _redoStack.Add(SnapshotAnnotations());
+            var snap = _undoStack[_undoStack.Count - 1];
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            RestoreSnapshot(snap);
+            UpdateFloatingUi();
+            UpdateHoverCursor(GetCursorLocal());
+            _log?.Info($"Undo: remaining undo={_undoStack.Count} redo={_redoStack.Count}");
+        }
+
         void Redo()
         {
-            if (_textEditing || _numberLabelEditing || _numberLeaderPlacing || _current != null || _redo.Count == 0) return;
-            var a = _redo.Pop();
-            _annotations.Add(a);
-            UpdateUndoButtons();
-            Surface.Redraw();
+            if (_textEditing || _numberLabelEditing || _numberLeaderPlacing || _current != null || _drag != DragKind.None || _redoStack.Count == 0) return;
+            _undoStack.Add(SnapshotAnnotations());
+            var snap = _redoStack[_redoStack.Count - 1];
+            _redoStack.RemoveAt(_redoStack.Count - 1);
+            RestoreSnapshot(snap);
+            UpdateFloatingUi();
+            UpdateHoverCursor(GetCursorLocal());
+            _log?.Info($"Redo: remaining undo={_undoStack.Count} redo={_redoStack.Count}");
         }
 
         void DeleteSelectedAnnotation()
@@ -1559,24 +1669,30 @@ namespace CaptureSMX.UI
             _selectedAnnotation = null;
             _annoDragOrig = null;
             _annoHandle = -1;
+            PushUndoSnapshot();
             if (_annotations.Remove(a))
             {
-                _redo.Push(a);
                 UpdateUndoButtons();
                 Surface.Redraw();
+            }
+            else if (_undoStack.Count > 0)
+            {
+                _undoStack.RemoveAt(_undoStack.Count - 1);
             }
         }
 
         void ClearAnnotations()
         {
             _annotations.Clear();
-            _redo.Clear();
+            _undoStack.Clear();
+            _redoStack.Clear();
             _current = null;
             _pendingNumber = null;
             _selectedAnnotation = null;
             _annoDragOrig = null;
             _annoHandle = -1;
             _numberLeaderPlacing = false;
+            _dragCheckpoint = null;
             UpdateUndoButtons();
         }
 
@@ -1584,8 +1700,8 @@ namespace CaptureSMX.UI
         {
             if (UndoButton == null || RedoButton == null) return;
             bool busy = _textEditing || _numberLabelEditing || _numberLeaderPlacing || _current != null;
-            UndoButton.IsEnabled = !busy && _annotations.Count > 0;
-            RedoButton.IsEnabled = !busy && _redo.Count > 0;
+            UndoButton.IsEnabled = !busy && _undoStack.Count > 0;
+            RedoButton.IsEnabled = !busy && _redoStack.Count > 0;
         }
 
         void PositionTextEditor(Point anchor)
@@ -1663,6 +1779,7 @@ namespace CaptureSMX.UI
                 double scale = LiveDpiScale;
                 if (existing != null)
                 {
+                    PushUndoSnapshot();
                     existing.Text = text;
                     existing.FontSize = Math.Max(8.0, editorFont * scale);
                     existing.ColorHex = _brushHex;
@@ -1680,12 +1797,13 @@ namespace CaptureSMX.UI
                         Thickness = 3 * scale,
                         FontSize = CurrentFontDip * scale
                     };
+                    PushUndoSnapshot();
                     _annotations.Add(a);
-                    _redo.Clear();
                 }
             }
             else if (existing != null)
             {
+                PushUndoSnapshot();
                 _annotations.Remove(existing);
                 if (ReferenceEquals(_selectedAnnotation, existing)) _selectedAnnotation = null;
             }
@@ -1875,6 +1993,7 @@ namespace CaptureSMX.UI
             if (_hwnd != IntPtr.Zero) NativeMethods.ImmAssociateContext(_hwnd, IntPtr.Zero);
             if (number != null)
             {
+                if (commitText) PushUndoSnapshot();
                 if (commitText)
                 {
                     number.Label = label;
@@ -2116,6 +2235,7 @@ namespace CaptureSMX.UI
             if (_editMode)
             {
                 RecordButton.Visibility = Visibility.Collapsed;
+                if (LongShotButton != null) LongShotButton.Visibility = Visibility.Collapsed;
                 PinButton.Visibility = Visibility.Visible;
                 CancelButton.Content = "取消";
                 ScreenshotButton.Content = "保存";

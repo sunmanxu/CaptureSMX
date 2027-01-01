@@ -87,6 +87,7 @@ namespace CaptureSMX
                 }
                 catch { }
                 RecoverOrphanedStagedFiles();
+                try { _recentStore.SetMaxItems(Math.Clamp(_settings.Current.RecentMaxItems, 4, 100)); } catch { }
                 _recentWindow = new RecentScreenshotsWindow(_recentStore, _stagedStore, _log);
                 _recentWindow.EditRequested += path => Dispatcher.BeginInvoke(new Action(() => EditScreenshotFile(path)));
                 _recentWindow.StageRequested += path => Dispatcher.BeginInvoke(new Action(() => StageExistingFile(path)));
@@ -106,6 +107,8 @@ namespace CaptureSMX
                 _single.StartServer();
                 _recentWindow.RefreshFromStore();
                 _log.Info($"CaptureSMX {Version} started; config={_settings.ConfigPath}; exe={Environment.ProcessPath}");
+                if (_settings.Current.CleanupDays > 0)
+                    _ = RunAutoCleanupAsync(_settings.Current.CleanupDays, _settings.Current.ScreenshotDir, _settings.Current.VideoDir);
                 if (!string.IsNullOrEmpty(_startupHotkeyError))
                     _tray.ShowTip("部分快捷键注册失败：" + _startupHotkeyError, System.Windows.Forms.ToolTipIcon.Warning);
                 if (args.Length > 0)
@@ -132,14 +135,29 @@ namespace CaptureSMX
 
         void OnHotkeyPressed(HotkeyAction action)
         {
-            if (action == HotkeyAction.Screenshot)
+            switch (action)
             {
-                _ = RunScreenshotRegionAsync();
-            }
-            else
-            {
-                if (_recording != null && _recording.IsRecording) _ = _recording.StopAsync();
-                else _ = RunRecordRegionAsync();
+                case HotkeyAction.Screenshot:
+                    _ = RunScreenshotRegionAsync();
+                    break;
+                case HotkeyAction.FullscreenScreenshot:
+                    _ = RunScreenshotFullAsync();
+                    break;
+                case HotkeyAction.PauseRecord:
+                    if (_recording != null && _recording.IsRecording)
+                    {
+                        bool paused = _recording.TogglePause();
+                        _log?.Info("Recording pause toggled by hotkey: paused=" + paused);
+                    }
+                    break;
+                case HotkeyAction.ToggleRecent:
+                    if (_recentWindow == null) break;
+                    if (_recentWindow.IsVisible) _recentWindow.HideDock(); else _recentWindow.ShowFromTray();
+                    break;
+                default:
+                    if (_recording != null && _recording.IsRecording) _ = _recording.StopAsync();
+                    else _ = RunRecordRegionAsync();
+                    break;
             }
         }
 
@@ -209,6 +227,18 @@ namespace CaptureSMX
                     case "clear-cache":
                         await ClearStorageAsync();
                         break;
+                    case "--close-pins":
+                    case "close-pins":
+                        CloseAllPins();
+                        break;
+                    case "--open-screenshot-dir":
+                    case "open-screenshot-dir":
+                        OpenFolderInExplorer(_settings.Current.ScreenshotDir);
+                        break;
+                    case "--open-video-dir":
+                    case "open-video-dir":
+                        OpenFolderInExplorer(_settings.Current.VideoDir);
+                        break;
                     case "--exit":
                     case "exit":
                         await ExitAsync();
@@ -272,7 +302,18 @@ namespace CaptureSMX
                 _log?.Info("Capture overlay window constructed, showing dialog");
                 overlay.ShowDialog();
                 _log?.Info($"Capture overlay closed: action={overlay.Action}");
-                if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
+                if (overlay.LongCaptureRegion != null)
+                {
+                    var region = overlay.LongCaptureRegion.Value;
+                    var longImage = await ScrollCaptureService.RunAsync(region, _log);
+                    if (longImage != null)
+                    {
+                        _log.Info($"Scroll capture image ready: {longImage.PixelWidth}x{longImage.PixelHeight} region=({region.X},{region.Y},{region.Width},{region.Height})");
+                        SaveCapturedImage(longImage);
+                    }
+                    else _log.Info("Scroll capture cancelled or too short");
+                }
+                else if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
                 {
                     SaveOverlayScreenshot(overlay);
                 }
@@ -304,21 +345,30 @@ namespace CaptureSMX
             }
         }
 
-        void SaveOverlayScreenshot(CaptureOverlayWindow overlay)
+        void SaveOverlayScreenshot(CaptureOverlayWindow overlay) => SaveCapturedImage(overlay.ResultImage);
+
+        void SaveCapturedImage(BitmapSource image)
         {
-            string path = _screenshots.SavePng(overlay.ResultImage, _settings.Current.ScreenshotDir, out string err);
+            if (image == null) return;
+            if (_settings.Current.AutoSaveScreenshot == false)
+            {
+                bool copiedOnly = ClipboardService.SetImage(image);
+                _log?.Info("Screenshot copied only (auto-save disabled): clipboard=" + copiedOnly);
+                return;
+            }
+            string path = _screenshots.SavePng(image, _settings.Current.ScreenshotDir, out string err, _settings.Current.ScreenshotNameTemplate);
             if (path == null)
             {
                 ShowError("截图保存失败", new IOException(err ?? "未知错误"));
                 return;
             }
-            bool clip = ClipboardService.SetImageAndFile(overlay.ResultImage, path);
+            bool clip = ClipboardService.SetImageAndFile(image, path);
             if (clip) _log.Info("Screenshot clipboard copy OK: " + path);
             else _log.Warn("Screenshot clipboard copy failed: " + path);
             _recentStore?.Add(path);
             // Deliberately no tray balloon / system sound after screenshots: the bottom-left preview
             // window already gives quiet visual feedback, and a right-bottom popup+sound is jarring.
-            ShowScreenshotPreview(path, overlay.ResultImage, clip);
+            ShowScreenshotPreview(path, image, clip);
         }
 
         void ShowPinnedImage(BitmapSource image, BitmapSource baseImage, List<AnnotationSnapshot> annotations, Rectangle region, double dpiScale)
@@ -326,11 +376,13 @@ namespace CaptureSMX
             if (image == null) return;
             try
             {
-                var pin = new PinnedImageWindow(image, baseImage ?? image, annotations, region, dpiScale, _settings?.Current.ScreenshotDir, _log);
+                var pin = new PinnedImageWindow(image, baseImage ?? image, annotations, region, dpiScale, _settings?.Current.ScreenshotDir, _log, _settings?.Current.PinOpacity ?? 1.0, _settings?.Current.PinFadeOnBlur ?? true);
                 _pinWindows.Add(pin);
                 pin.Closed += (s, e) => _pinWindows.Remove(pin);
                 pin.EditRequested += p => Dispatcher.BeginInvoke(new Action(() => _ = EditPinnedImageAsync(p)));
                 pin.StageRequested += p => Dispatcher.BeginInvoke(new Action(() => StagePinnedImage(p)));
+                pin.OpacityChanged += op => { try { _settings?.Update(s => s.PinOpacity = op); } catch { } };
+                pin.FadeOnBlurChanged += fade => { try { _settings?.Update(s => s.PinFadeOnBlur = fade); } catch { } };
                 pin.Show();
                 try
                 {
@@ -413,7 +465,13 @@ namespace CaptureSMX
                 ClosePreviewWindow();
                 var mon = MonitorService.FromCursor();
                 var frame = _screenshots.CaptureScreenRect(mon.Bounds);
-                string path = _screenshots.SavePng(frame.Image, _settings.Current.ScreenshotDir, out string err);
+                if (_settings.Current.AutoSaveScreenshot == false)
+                {
+                    bool copiedOnly = ClipboardService.SetImage(frame.Image);
+                    _log.Info($"Fullscreen screenshot copied only (auto-save disabled): clipboard={copiedOnly}");
+                    return;
+                }
+                string path = _screenshots.SavePng(frame.Image, _settings.Current.ScreenshotDir, out string err, _settings.Current.ScreenshotNameTemplate);
                 if (path == null)
                 {
                     ShowError("全屏截图保存失败", new IOException(err ?? "未知错误"));
@@ -517,13 +575,15 @@ namespace CaptureSMX
 
         void OnRecordingSaved(RecordingResult r)
         {
-            bool clip = ClipboardService.SetText(r.Path);
+            bool copyFile = _settings?.Current?.CopyRecordingToClipboard ?? true;
+            bool clip = copyFile ? ClipboardService.SetFile(r.Path) : ClipboardService.SetText(r.Path);
             string name = Path.GetFileName(r.Path);
             double mb = r.SizeBytes / 1048576.0;
-            _log.Info($"Recording saved UI: path={r.Path} size={r.SizeBytes} duration={r.Duration.TotalSeconds:F1}s fps={r.FrameRate} softwareFallback={r.UsedSoftwareFallback} clipboard={clip}");
+            _log.Info($"Recording saved UI: path={r.Path} size={r.SizeBytes} duration={r.Duration.TotalSeconds:F1}s fps={r.FrameRate} softwareFallback={r.UsedSoftwareFallback} clipboardFile={copyFile && clip} clipboard={clip}");
             string tipBody = clip
-                ? $"录屏已保存，文件路径已复制到剪贴板\n{name} · {mb:F1} MB · {r.Duration.TotalSeconds:F1}s"
-                : $"录屏已保存，但复制路径到剪贴板失败\n{name} · {mb:F1} MB";
+                ? (copyFile ? $"录屏已保存，成品文件已复制到剪贴板（可直接粘贴）\n{name} · {mb:F1} MB · {r.Duration.TotalSeconds:F1}s"
+                            : $"录屏已保存，文件路径已复制到剪贴板\n{name} · {mb:F1} MB · {r.Duration.TotalSeconds:F1}s")
+                : $"录屏已保存，但复制到剪贴板失败\n{name} · {mb:F1} MB";
             if (!string.IsNullOrWhiteSpace(r.Notes)) tipBody += "\n" + ShortMessage(r.Notes);
             if (clip) _tray?.ShowTip(tipBody);
             else _tray?.ShowTip(tipBody, System.Windows.Forms.ToolTipIcon.Warning);
@@ -905,7 +965,80 @@ namespace CaptureSMX
             }
             _settings.Save(draft);
             if (_settingsWindow != null) _settingsWindow.Topmost = draft.TopMost;
+            try
+            {
+                _recentStore?.SetMaxItems(Math.Clamp(draft.RecentMaxItems, 4, 100));
+                _stagedStore?.SetMaxItems(Math.Max(50, draft.RecentMaxItems));
+            }
+            catch (Exception ex) { _log?.Warn("应用最近列表条数失败: " + ex.Message); }
+            foreach (var pin in _pinWindows.ToArray())
+            {
+                try { pin.ApplySettings(draft.PinOpacity, draft.PinFadeOnBlur); } catch { }
+            }
+            if (draft.CleanupDays > 0) _ = RunAutoCleanupAsync(draft.CleanupDays, draft.ScreenshotDir, draft.VideoDir);
             return null;
+        }
+
+        void CloseAllPins()
+        {
+            var pins = _pinWindows.ToArray();
+            foreach (var p in pins)
+            {
+                try { p.Close(); } catch { }
+            }
+            _log?.Info($"Closed all pins: {pins.Length}");
+        }
+
+        void OpenFolderInExplorer(string dir)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(dir)) return;
+                Directory.CreateDirectory(dir);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+            }
+            catch (Exception ex) { _log?.Warn("打开目录失败: " + ex.Message); }
+        }
+
+        /// <summary>自动清理截图 / 录屏目录里超过 N 天的旧文件（不动暂存目录）。</summary>
+        async Task RunAutoCleanupAsync(int days, string screenshotDir, string videoDir)
+        {
+            if (days <= 0) return;
+            try
+            {
+                var cutoff = DateTime.Now.AddDays(-days);
+                var result = await Task.Run(() =>
+                {
+                    int deleted = 0;
+                    long bytes = 0;
+                    foreach (var dir in new[] { screenshotDir, videoDir })
+                    {
+                        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+                        foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
+                        {
+                            try
+                            {
+                                var fi = new FileInfo(f);
+                                if (fi.LastWriteTime >= cutoff) continue;
+                                long len = fi.Length;
+                                try
+                                {
+                                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f,
+                                        Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                                        Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                                }
+                                catch { File.Delete(f); }
+                                deleted++; bytes += len;
+                            }
+                            catch { }
+                        }
+                    }
+                    return (Deleted: deleted, Bytes: bytes);
+                });
+                _recentStore?.RefreshExistence();
+                _log?.Info($"Auto cleanup finished: days={days} deleted={result.Deleted} bytes={result.Bytes}");
+            }
+            catch (Exception ex) { _log?.Warn("自动清理失败: " + ex.Message); }
         }
 
         void ToggleAutoStart()

@@ -8,16 +8,22 @@ namespace CaptureSMX.Services
     public enum HotkeyAction
     {
         Screenshot,
-        ToggleRecord
+        ToggleRecord,
+        FullscreenScreenshot,
+        PauseRecord,
+        ToggleRecent
     }
 
     public sealed class HotkeyManager : IDisposable
     {
         const int IdScreenshot = 0x51A1;
         const int IdRecord = 0x51A2;
+        const int IdFullscreen = 0x51A3;
+        const int IdPauseRecord = 0x51A4;
+        const int IdToggleRecent = 0x51A5;
         readonly HwndSource _source;
         readonly Logger _log;
-        bool _screenshotRegistered, _recordRegistered;
+        readonly HashSet<int> _registered = new();
 
         public event Action<HotkeyAction> Pressed;
 
@@ -40,54 +46,68 @@ namespace CaptureSMX.Services
             if (msg == NativeMethods.WM_HOTKEY)
             {
                 int id = wParam.ToInt32();
-                if (id == IdScreenshot) { handled = true; Pressed?.Invoke(HotkeyAction.Screenshot); }
-                else if (id == IdRecord) { handled = true; Pressed?.Invoke(HotkeyAction.ToggleRecord); }
+                HotkeyAction? action = id switch
+                {
+                    IdScreenshot => HotkeyAction.Screenshot,
+                    IdRecord => HotkeyAction.ToggleRecord,
+                    IdFullscreen => HotkeyAction.FullscreenScreenshot,
+                    IdPauseRecord => HotkeyAction.PauseRecord,
+                    IdToggleRecent => HotkeyAction.ToggleRecent,
+                    _ => null
+                };
+                if (action != null)
+                {
+                    handled = true;
+                    Pressed?.Invoke(action.Value);
+                }
             }
             return IntPtr.Zero;
+        }
+
+        void RegisterOne(int id, string label, string value, bool required, List<string> errors)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                if (required) errors.Add($"{label}不能为空。");
+                return;
+            }
+            if (!Hotkey.TryParse(value, out int mods, out uint vk))
+            {
+                errors.Add($"{label}“{value}”格式无效。");
+                return;
+            }
+            if (NativeMethods.RegisterHotKey(_source.Handle, id, mods | NativeMethods.MOD_NOREPEAT, (int)vk))
+            {
+                _registered.Add(id);
+                _log?.Info($"Hotkey registered: {label} = {value}");
+            }
+            else
+            {
+                int err = Marshal.GetLastWin32Error();
+                errors.Add($"{label} {value} 注册失败（可能已被其他程序占用，Win32 错误 {err}）。");
+                _log?.Warn($"RegisterHotKey {label} failed: {value}, win32={err}");
+            }
         }
 
         public List<string> RegisterAll(AppSettings settings)
         {
             UnregisterAll();
             var errors = new List<string>();
-            if (Hotkey.TryParse(settings.ScreenshotHotkey, out int mods, out uint vk))
-            {
-                if (NativeMethods.RegisterHotKey(_source.Handle, IdScreenshot, mods | NativeMethods.MOD_NOREPEAT, (int)vk))
-                {
-                    _screenshotRegistered = true;
-                    _log?.Info($"Hotkey registered: screenshot = {settings.ScreenshotHotkey}");
-                }
-                else
-                {
-                    int err = Marshal.GetLastWin32Error();
-                    errors.Add($"截图快捷键 {settings.ScreenshotHotkey} 注册失败（可能已被其他程序占用，Win32 错误 {err}）。");
-                    _log?.Warn($"RegisterHotKey screenshot failed: {settings.ScreenshotHotkey}, win32={err}");
-                }
-            }
-            else errors.Add($"截图快捷键“{settings.ScreenshotHotkey}”格式无效。");
-
-            if (Hotkey.TryParse(settings.RecordHotkey, out mods, out vk))
-            {
-                if (NativeMethods.RegisterHotKey(_source.Handle, IdRecord, mods | NativeMethods.MOD_NOREPEAT, (int)vk))
-                {
-                    _recordRegistered = true;
-                    _log?.Info($"Hotkey registered: record = {settings.RecordHotkey}");
-                }
-                else
-                {
-                    int err = Marshal.GetLastWin32Error();
-                    errors.Add($"录屏快捷键 {settings.RecordHotkey} 注册失败（可能已被其他程序占用，Win32 错误 {err}）。");
-                    _log?.Warn($"RegisterHotKey record failed: {settings.RecordHotkey}, win32={err}");
-                }
-            }
-            else errors.Add($"录屏快捷键“{settings.RecordHotkey}”格式无效。");
+            RegisterOne(IdScreenshot, "截图快捷键", settings.ScreenshotHotkey, true, errors);
+            RegisterOne(IdRecord, "录屏快捷键", settings.RecordHotkey, true, errors);
+            RegisterOne(IdFullscreen, "全屏截图快捷键", settings.FullscreenHotkey, false, errors);
+            RegisterOne(IdPauseRecord, "暂停/继续录屏快捷键", settings.PauseRecordHotkey, false, errors);
+            RegisterOne(IdToggleRecent, "最近栏快捷键", settings.ToggleRecentHotkey, false, errors);
             return errors;
         }
 
         public void UnregisterAll()
         {
-            if (_screenshotRegistered) { NativeMethods.UnregisterHotKey(_source.Handle, IdScreenshot); _screenshotRegistered = false; }
-            if (_recordRegistered) { NativeMethods.UnregisterHotKey(_source.Handle, IdRecord); _recordRegistered = false; }
+            foreach (int id in _registered)
+            {
+                try { NativeMethods.UnregisterHotKey(_source.Handle, id); } catch { }
+            }
+            _registered.Clear();
         }
 
         public void Dispose()

@@ -20,7 +20,25 @@ namespace CaptureSMX.Services
         readonly string _storePath;
         readonly Logger _log;
         readonly List<string> _paths = new();
-        readonly int _maxItems;
+        int _maxItems;
+
+        /// <summary>运行时调整保留条数（设置里的「最近列表保留条数」）。</summary>
+        public void SetMaxItems(int maxItems)
+        {
+            if (maxItems < 1) maxItems = MaxItems;
+            bool changed = false;
+            lock (_lock)
+            {
+                if (_maxItems == maxItems) return;
+                _maxItems = maxItems;
+                int before = _paths.Count;
+                PruneMissingLocked();
+                changed = before != _paths.Count;
+                SaveLocked();
+                _log?.Info($"Recent store max items set to {_maxItems} (dropped {before - _paths.Count})");
+            }
+            if (changed) Changed?.Invoke();
+        }
 
         public event Action Changed;
         public bool ExistedOnLoad { get; private set; }
@@ -91,7 +109,10 @@ namespace CaptureSMX.Services
         }
 
         public static bool IsVideo(string path) =>
-            !string.IsNullOrEmpty(path) && path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+            !string.IsNullOrEmpty(path) && (path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase));
 
         public static bool IsSupportedFile(string path)
         {

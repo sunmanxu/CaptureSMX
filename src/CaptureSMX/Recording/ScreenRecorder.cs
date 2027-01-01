@@ -38,7 +38,7 @@ namespace CaptureSMX.Recording
     /// Hardware acceleration is attempted first; if prepare fails, the built-in Media Foundation
     /// software H.264 encoder is used as fallback and the real HRESULT is logged.
     /// </summary>
-    public sealed class ScreenRecorder : IDisposable
+    public sealed class ScreenRecorder : IRecorder
     {
         static readonly Guid IID_IGraphicsCaptureItem = new("79C3F95B-31F7-4EC2-A464-632EF5D30760");
         static readonly Guid IID_IGraphicsCaptureItemInterop = new("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356");
