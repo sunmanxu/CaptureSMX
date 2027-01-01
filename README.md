@@ -30,6 +30,7 @@ CaptureSMX 0.0.1 是一个轻量、常驻系统托盘的 Windows 截图 + 录屏
 - 两个快捷键都可在设置窗口点击输入框后直接按新组合键修改。
 - **托盘点击**：左键单击任务栏软件图标直接打开区域截图（与 `Alt+Shift+S` 相同）；右键单击任务栏软件图标会同时展开托盘菜单和底部「最近截图」栏。托盘菜单会自动限制在当前屏幕工作区内、始终显示在任务栏上方，不会被任务栏遮住。托盘菜单包含：区域截图、全屏截图（鼠标所在屏幕）、区域录屏、全屏录屏（鼠标所在屏幕）、指定显示器录屏、停止录屏、最近截图、检查更新、设置、开机自启（默认关闭）、退出。托盘点击命令统一异步派发到 WPF 主线程执行，避免在任务栏图标回调里直接弹模态窗口导致报错。区域截图与区域录屏共用同一个框选界面。
 - 开机自启只写入当前用户 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `CaptureSMX` 值，不需要管理员权限；设置窗口「开机自动启动」和托盘菜单「开机自启」都会同步更新配置与注册表，每次启动时自动按配置校正为当前 exe 路径。
+- **所有右下角托盘气泡通知已彻底去掉**（`TrayService.ShowTip` 不再调用 `ShowBalloonTip`，只写日志 `TrayTip suppressed [...]`）：开机自启开关、清空缓存、错误提示、新版本提示等都不再弹系统气泡；截图/录屏完成的反馈仍然只看左下角悬浮预览小窗。
 
 ### 统一框选界面与截图标注（对齐 QQ 截图）
 
@@ -187,7 +188,19 @@ CaptureSMX 已在运行时，新启动的实例不会创建第二个进程，而
 
 # 完整安装：发布、部署、复制说明文档并创建当前用户开始菜单快捷方式
 & 'E:\Projects\capture-smx\install.ps1'
+
+# 打安装包（Inno Setup）：自包含发布 + 编译 installer\CaptureSMX.iss → dist\CaptureSMX-Setup-<版本>.exe
+& 'E:\Projects\capture-smx\build.ps1' -Installer
 ```
+
+### 安装包（Inno Setup）
+
+- 安装包脚本：`installer\CaptureSMX.iss`；编译器 `E:\Program Files\Inno Setup 6\ISCC.exe`；语言文件 `installer\ChineseSimplified.isl`（简体中文）。
+- 产物：`dist\CaptureSMX-Setup-<版本>.exe`（产品版本号自动取自 `CaptureSMX.csproj` 的 `<Version>`），默认用自包含发布（内置 .NET 8 运行时，约 52 MB）。
+- 安装界面为向导式：选择安装目录（默认 `E:\Program Files\CaptureSMX`，无 E 盘时回退 `{autopf}\CaptureSMX`）→ 可选「创建桌面快捷方式」（默认勾选）→ 安装 → 完成页带「运行 CaptureSMX」复选框（勾选则装完自动启动）。
+- 同时创建：桌面快捷方式 `CaptureSMX.lnk`、开始菜单 `CaptureSMX`（程序 + `卸载 CaptureSMX`）、系统「应用和功能」里的卸载项（卸载会先结束运行中的 CaptureSMX）。
+- 安装前会自动 `taskkill` 正在运行的 CaptureSMX（托盘程序没有主窗口，Restart Manager 关不掉），再覆盖安装。
+- 静默安装：`CaptureSMX-Setup-0.0.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/DIR="目标目录"]`。
 
 手动构建等价命令：
 

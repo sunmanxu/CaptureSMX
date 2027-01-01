@@ -29,6 +29,13 @@ CaptureSMX 使用或随 .NET 发布输出分发的第三方组件如下。除另
 
 CaptureSMX 是框架依赖发布（framework-dependent），目标机器需要已安装 .NET 8 Desktop Runtime x64。
 
+## 安装包（构建期工具，不随程序运行时分发）
+
+| 组件 | 用途 | 版权 / 许可 |
+| --- | --- | --- |
+| Inno Setup 6（`ISCC.exe`，`installer\CaptureSMX.iss`） | 生成 `dist\CaptureSMX-Setup-<版本>.exe` 安装向导 | Copyright (c) 1997-2026 Jordan Russell；Inno Setup License（允许免费分发用其生成的安装包） |
+| ChineseSimplified.isl（简体中文语言文件，来自 jrsoftware/issrc 仓库 `Files/Languages/ChineseSimplified.isl`） | 安装向导界面中文化 | 跟随 Inno Setup 源码仓库许可；译者 Zhenghan Yang (Kira) |
+
 ## 图标（工具栏）
 
 工具栏图标取自开源图标库 **Lucide Icons**（`lucide-static` v1.98.0，https://lucide.dev/）。CaptureSMX 将下列图标的内联 SVG 路径转换为 WPF `PathGeometry` 资源嵌入 `UI\CaptureOverlayWindow.xaml` 与 `UI\PinnedImageWindow.xaml`，未自行绘制图标：
