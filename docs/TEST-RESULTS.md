@@ -580,3 +580,12 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | --- | --- | --- |
 | 按钮贴角外探 | `BuildThumb` 把 `actions`（铅笔 + 垃圾桶）从 `host` 内移出，与缩略图 `border` 一起放进 68×44 的 `outer Grid`（`border.ClipToBounds` 仍裁剪图片圆角，按钮不受影响）；`actions` 右上对齐、`Margin=(0,-6,-5,0)` 即向上探出 6 DIP、向右探出 5 DIP；按钮由 19→17 DIP、圆角 8、图标 10 DIP；两行 `ScrollViewer` 内容外包 `Border Padding="0,6,6,0"` 留出血区（`MaxWidth` 592→598），按钮伸出部分不被 ScrollViewer 裁掉 | 通过 |
 | 按钮可悬停 / 可点击 | 鼠标从缩略图移到探出的按钮上时 `border.MouseLeave` 不立即隐藏按钮（`ScheduleHoverHide` 180ms 延迟 + 判断 `border.IsMouseOver / actions.IsMouseOver`，`actions.MouseEnter/Leave` 同步取消或重排）。实测：先悬停最近行第 1 张 `Staged_20270102_014540_729.png`（缩略图物理位置 1387,2174 大小 136×88 px），再移到探出的铅笔按钮（1478,2179）点击：日志 `Screenshot edit sidecar loaded: ...Staged_...png annotations=1` → `Capture overlay ready: mode=Screenshot virtual=(1300,862,1240,596) windowDip=620.0x298.0 dpiScale=2.00`，编辑窗正常打开；`Esc` 后 `Screenshot edit cancelled`；证据 `docs/evidence/tmp-corner-final.png`（按钮位于缩略图右上角、仅压住很小一块角） | 通过 |
+
+---
+
+## 2.34 缩略图右键菜单：「暂存」移到倒数第二项，与「移出暂存」对齐
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 最近行菜单顺序 | `OpenThumbContextMenu` 中把「暂存」项从「编辑标注」之后移出，改到「复制文件路径」之后、末尾分隔线与「删除到回收站」之前（与暂存行「移出暂存」同一插槽，用 `if (isStagedRow) 移出暂存 else 暂存` 二选一）。实际右键最近行缩略图（`Screenshot_20270102_013732_398.png`）截图：打开 / 编辑标注 / 打开所在文件夹 / ─ / 复制图片 / 复制文件路径 / 暂存 / ─ / 删除到回收站，证据 `docs/evidence/tmp-menu-order.png`；录屏项同样为 打开播放 / 打开所在文件夹 / 复制文件路径 / 暂存 / 删除到回收站 | 通过 |
+| 两行菜单逐行对齐 | 右键暂存行缩略图（`Staged\Staged_20270102_014540_729.png`）截图：打开 / 编辑标注 / 打开所在文件夹 / ─ / 复制图片 / 复制文件路径 / 移出暂存 / ─ / 删除到回收站，证据 `docs/evidence/tmp-menu-staged.png`；「暂存」与「移出暂存」处于同一行高度，上下条目逐项一致 | 通过 |

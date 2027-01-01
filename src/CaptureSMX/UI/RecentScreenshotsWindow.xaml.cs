@@ -533,15 +533,6 @@ namespace CaptureSMX.UI
 
             menu.Items.Add(MakeMenuItem(isVideo ? "IconPlay" : "IconExternalLink", isVideo ? "打开播放" : "打开", () => OpenFile(path), filledIcon: isVideo));
             if (!isVideo) menu.Items.Add(MakeMenuItem("IconEdit", "编辑标注", () => RequestEdit(path)));
-            if (!isStagedRow)
-            {
-                // 第二行「最近」→ 复制一份到第一行「暂存」
-                menu.Items.Add(MakeMenuItem("IconBookmark", "暂存", () =>
-                {
-                    _log?.Info("Recent thumb stage requested: " + path);
-                    StageRequested?.Invoke(path);
-                }));
-            }
             menu.Items.Add(MakeMenuItem("IconFolderOpen", "打开所在文件夹", () => RevealInFolder(store, path)));
             menu.Items.Add(new Separator { Style = (Style)FindResource("SmxMenuSeparatorStyle") });
             if (!isVideo) menu.Items.Add(MakeMenuItem("IconCopy", "复制图片", () => CopyAgain(store, path)));
@@ -554,6 +545,15 @@ namespace CaptureSMX.UI
                     HoverPopup.IsOpen = false;
                     _log?.Info("Staged item unstage requested: " + path);
                     UnstageRequested?.Invoke(path);
+                }));
+            }
+            else
+            {
+                // 第二行「最近」→ 暂存：与「移出暂存」同一位置（倒数第二项之前、删除上方分隔线上方）
+                menu.Items.Add(MakeMenuItem("IconBookmark", "暂存", () =>
+                {
+                    _log?.Info("Recent thumb stage requested: " + path);
+                    StageRequested?.Invoke(path);
                 }));
             }
             menu.Items.Add(new Separator { Style = (Style)FindResource("SmxMenuSeparatorStyle") });
