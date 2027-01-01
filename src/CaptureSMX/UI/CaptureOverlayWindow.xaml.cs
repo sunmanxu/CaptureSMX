@@ -103,8 +103,6 @@ namespace CaptureSMX.UI
         readonly SolidColorBrush _labelBgBrush = Frozen(Color.FromArgb(225, 11, 18, 32));
         readonly SolidColorBrush _textBgBrush = Frozen(Color.FromArgb(170, 9, 16, 28));
         readonly SolidColorBrush _countdownBgBrush = Frozen(Color.FromArgb(238, 14, 21, 32));
-        readonly SolidColorBrush _dimBrush = Frozen(Color.FromArgb(150, 4, 7, 12));
-        readonly SolidColorBrush _dimFullBrush = Frozen(Color.FromArgb(95, 4, 7, 12));
         readonly SolidColorBrush _recordDotBrush = Frozen(Color.FromRgb(0xFF, 0x52, 0x52));
 
         public CaptureAction Action { get; private set; } = CaptureAction.None;
@@ -151,13 +149,17 @@ namespace CaptureSMX.UI
 
         /// <summary>
         /// Annotation editing overlay for an existing image (recent screenshot or pinned image).
-        /// The source image is displayed centered on the primary work area inside a full-screen
-        /// dark overlay; the whole image is a fixed selection so every annotation tool works and
-        /// Enter/Save returns the composed result cropped back to the image bounds.
+        /// The source image floats over the desktop (transparent window background) with the
+        /// toolbar attached; the whole image is a fixed selection so every annotation tool works
+        /// and Enter/Save returns the composed result cropped back to the image bounds.
         /// </summary>
         public CaptureOverlayWindow(BitmapSource source, string editPath, Logger log, bool numberLabelEnabled = true, IEnumerable<AnnotationSnapshot> initialAnnotations = null)
         {
             InitializeComponent();
+            // 悬浮编辑窗：透明背景，只显示图片、工具栏与提示，不带不透明的底
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            Root.Background = Brushes.Transparent;
             EditSource = source ?? throw new ArgumentNullException(nameof(source));
             _frame = BuildEditFrame(source, out Rectangle imageRect, out double editScale);
             _editScale = editScale > 0.01 ? editScale : 1.0;
@@ -279,10 +281,10 @@ namespace CaptureSMX.UI
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
-                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x0B, 0x0F, 0x16)), null, new Rect(0, 0, winW, winH));
-                var border = new Pen(new SolidColorBrush(Color.FromRgb(0x22, 0x30, 0x44)), 1.0);
+                // 透明底，只画图片本身加一圈细边框，便于在任意桌面背景上识别范围。
+                var border = new Pen(new SolidColorBrush(Color.FromArgb(120, 0x57, 0xA9, 0xFF)), 1.0);
                 border.Freeze();
-                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x07, 0x0B, 0x12)), border, new Rect(imgX - 1, imgY - 1, dw + 2, dh + 2));
+                dc.DrawRectangle(null, border, new Rect(imgX - 1, imgY - 1, dw + 2, dh + 2));
                 dc.DrawImage(source, new Rect(imgX, imgY, dw, dh));
             }
             var rtb = new RenderTargetBitmap(winW, winH, 96, 96, PixelFormats.Pbgra32);
@@ -2115,31 +2117,6 @@ namespace CaptureSMX.UI
             if (_recordingCountdown && _hasSelection) showSel = true;
             bool hoverPreview = !showSel && !_editMode && _drag != DragKind.Create &&
                                 _hoverRect.Width >= 2 && _hoverRect.Height >= 2;
-            Rect frameRect = showSel ? _selection : (hoverPreview ? _hoverRect : Rect.Empty);
-            if (_editMode)
-            {
-                if (frameRect.Width > 0 && frameRect.Height > 0)
-                {
-                    var geo = new StreamGeometry { FillRule = FillRule.EvenOdd };
-                    using (var g = geo.Open())
-                    {
-                        g.BeginFigure(new Point(0, 0), true, true);
-                        g.LineTo(new Point(_vw, 0), true, false);
-                        g.LineTo(new Point(_vw, _vh), true, false);
-                        g.LineTo(new Point(0, _vh), true, false);
-                        g.BeginFigure(frameRect.TopLeft, true, true);
-                        g.LineTo(new Point(frameRect.Right, frameRect.Top), true, false);
-                        g.LineTo(new Point(frameRect.Right, frameRect.Bottom), true, false);
-                        g.LineTo(new Point(frameRect.Left, frameRect.Bottom), true, false);
-                    }
-                    geo.Freeze();
-                    dc.DrawGeometry(_dimBrush, null, geo);
-                }
-                else
-                {
-                    dc.DrawRectangle(_dimFullBrush, null, new Rect(0, 0, _vw, _vh));
-                }
-            }
 
             if (showSel && _selection.Width > 0 && _selection.Height > 0)
             {
