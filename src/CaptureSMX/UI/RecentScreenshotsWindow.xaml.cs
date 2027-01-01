@@ -306,7 +306,7 @@ namespace CaptureSMX.UI
             scroll.Visibility = Visibility.Visible;
         }
 
-        Border BuildThumb(string path, RecentScreenshotStore store, bool isStagedRow)
+        FrameworkElement BuildThumb(string path, RecentScreenshotStore store, bool isStagedRow)
         {
             bool isVideo = RecentScreenshotStore.IsVideo(path);
             BitmapSource thumb = null;
@@ -338,7 +338,8 @@ namespace CaptureSMX.UI
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 3, 3, 0),
+                // 贴着缩略图右上角、向右上探出缩略图一部分，尽量少遮挡画面
+                Margin = new Thickness(0, -6, -5, 0),
                 Visibility = Visibility.Collapsed
             };
             var editBtn = isVideo
@@ -394,7 +395,6 @@ namespace CaptureSMX.UI
             {
                 host.Children.Add(image);
             }
-            host.Children.Add(actions);
 
             var defaultBorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x42, 0x5C));
             var border = new Border
@@ -408,7 +408,6 @@ namespace CaptureSMX.UI
                 ClipToBounds = true,
                 Cursor = System.Windows.Input.Cursors.Hand,
                 Child = host,
-                Margin = new Thickness(3, 0, 3, 0),
                 ToolTip = isVideo
                     ? "拖拽复制 · Shift 拖拽移动 · 单击复制文件路径 · 双击播放 · 右键更多操作\n▶ 播放 · × 删除到回收站"
                     : "拖拽复制 · Shift 拖拽移动 · 单击复制 · 双击打开 · 右键更多操作\n铅笔二次编辑 · × 删除到回收站"
@@ -427,14 +426,27 @@ namespace CaptureSMX.UI
             };
             border.MouseEnter += (s, e) =>
             {
+                CancelHoverHide();
                 actions.Visibility = Visibility.Visible;
                 ShowHoverPreview(border, path);
             };
             border.MouseLeave += (s, e) =>
             {
+                // 按钮探出缩略图外，鼠标移到按钮上时会先离开 border：延迟一点再判断，避免按钮还没点就消失
+                ScheduleHoverHide(() =>
+                {
+                    if (border.IsMouseOver || actions.IsMouseOver) return;
+                    actions.Visibility = Visibility.Collapsed;
+                    if (!_dragging) HoverPopup.IsOpen = false;
+                });
+            };
+            actions.MouseEnter += (s, e) => CancelHoverHide();
+            actions.MouseLeave += (s, e) => ScheduleHoverHide(() =>
+            {
+                if (border.IsMouseOver || actions.IsMouseOver) return;
                 actions.Visibility = Visibility.Collapsed;
                 if (!_dragging) HoverPopup.IsOpen = false;
-            };
+            });
             border.PreviewMouseLeftButtonDown += (s, e) =>
             {
                 if (IsInsideButton(e.OriginalSource)) return;
@@ -461,7 +473,37 @@ namespace CaptureSMX.UI
                 _dragging = false;
             };
             _itemBorders.Add(border);
-            return border;
+            var outer = new Grid { Width = 68, Height = 44, Margin = new Thickness(3, 0, 3, 0) };
+            outer.Children.Add(border);
+            outer.Children.Add(actions);
+            return outer;
+        }
+
+        DispatcherTimer _hoverHideTimer;
+        Action _pendingHoverHide;
+
+        void ScheduleHoverHide(Action action)
+        {
+            _pendingHoverHide = action;
+            if (_hoverHideTimer == null)
+            {
+                _hoverHideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+                _hoverHideTimer.Tick += (s, e) =>
+                {
+                    _hoverHideTimer.Stop();
+                    var p = _pendingHoverHide;
+                    _pendingHoverHide = null;
+                    try { p?.Invoke(); } catch { }
+                };
+            }
+            _hoverHideTimer.Stop();
+            _hoverHideTimer.Start();
+        }
+
+        void CancelHoverHide()
+        {
+            _pendingHoverHide = null;
+            _hoverHideTimer?.Stop();
         }
 
         // ------------------------------------------------------------ right-click menu
