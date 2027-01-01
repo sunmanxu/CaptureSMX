@@ -420,17 +420,17 @@ namespace CaptureSMX.Services
             }
         }
 
+        // 按要求：彻底去掉右下角托盘气泡弹窗（ShowBalloonTip），只记日志。
+        // 所有原 ShowTip 调用点保持不变，不再向用户弹任何系统通知气泡。
         public void ShowTip(string text, ToolTipIcon icon = ToolTipIcon.Info, string title = "CaptureSMX")
         {
             try
             {
-                if (!_icon.Visible) return;
                 string body = text ?? "";
                 if (body.Length > 250) body = body.Substring(0, 247) + "...";
-                _icon.ShowBalloonTip(3500, title, body, icon);
-                _log?.Info($"TrayTip shown [{icon}]: {body.Replace("\r", " ").Replace("\n", " ")}");
+                _log?.Info($"TrayTip suppressed [{icon}]: {body.Replace("\r", " ").Replace("\n", " ")}");
             }
-            catch (Exception ex) { _log?.Error("显示托盘提示失败", ex); }
+            catch { }
         }
 
         public void Dispose()
