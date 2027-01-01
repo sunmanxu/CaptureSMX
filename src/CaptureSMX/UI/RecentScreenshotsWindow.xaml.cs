@@ -394,20 +394,6 @@ namespace CaptureSMX.UI
             }
             host.Children.Add(actions);
 
-            // 悬停高亮：只在缩略图底部显示一条白边，四周蓝边全部去掉
-            var hoverUnderline = new System.Windows.Shapes.Rectangle
-            {
-                Height = 2,
-                RadiusX = 1,
-                RadiusY = 1,
-                Fill = Brushes.White,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(4, 0, 4, 0),
-                IsHitTestVisible = false,
-                Visibility = Visibility.Collapsed
-            };
-            host.Children.Add(hoverUnderline);
-
             var defaultBorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x42, 0x5C));
             var border = new Border
             {
@@ -439,15 +425,11 @@ namespace CaptureSMX.UI
             };
             border.MouseEnter += (s, e) =>
             {
-                border.BorderBrush = Brushes.Transparent;
-                hoverUnderline.Visibility = Visibility.Visible;
                 actions.Visibility = Visibility.Visible;
                 ShowHoverPreview(border, path);
             };
             border.MouseLeave += (s, e) =>
             {
-                border.BorderBrush = defaultBorderBrush;
-                hoverUnderline.Visibility = Visibility.Collapsed;
                 actions.Visibility = Visibility.Collapsed;
                 if (!_dragging) HoverPopup.IsOpen = false;
             };
