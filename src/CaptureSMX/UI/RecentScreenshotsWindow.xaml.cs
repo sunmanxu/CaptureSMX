@@ -19,8 +19,8 @@ namespace CaptureSMX.UI
     {
         readonly RecentScreenshotStore _store;
         readonly Logger _log;
-        bool _expanded = true;
         bool _captureHidden;
+        bool _wasVisibleBeforeCapture;
         bool _pressed;
         bool _dragging;
         string _pressPath;
@@ -36,20 +36,53 @@ namespace CaptureSMX.UI
             _log = log;
             _store.Changed += OnStoreChanged;
             Loaded += (s, e) => { RefreshFromStore(); PlaceWindow(); };
-            SizeChanged += (s, e) => { if (IsLoaded) PlaceWindow(); };
+            SizeChanged += (s, e) => { if (IsLoaded && IsVisible) PlaceWindow(); };
             IsVisibleChanged += (s, e) => { if (!IsVisible) HoverPopup.IsOpen = false; };
+            PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape) { e.Handled = true; HideDock(); }
+            };
         }
 
         public void SuspendForCapture()
         {
+            bool wasVisible = IsVisible;
+            if (wasVisible) _wasVisibleBeforeCapture = true;
             _captureHidden = true;
             if (IsVisible) Hide();
         }
 
         public void ResumeAfterCapture()
         {
+            bool restore = _wasVisibleBeforeCapture;
+            _wasVisibleBeforeCapture = false;
             _captureHidden = false;
             RefreshFromStore();
+            if (restore && _store.Snapshot().Count > 0)
+            {
+                if (!IsVisible) Show();
+                PlaceWindow();
+                Dispatcher.BeginInvoke(new Action(PlaceWindow), DispatcherPriority.Loaded);
+            }
+        }
+
+        /// <summary>Right-clicking the tray icon expands the recent screenshots dock on demand.</summary>
+        public void ShowFromTray()
+        {
+            if (_captureHidden) return;
+            RefreshFromStore();
+            if (_captureHidden) return;
+            if (!IsVisible) Show();
+            PlaceWindow();
+            Dispatcher.BeginInvoke(new Action(PlaceWindow), DispatcherPriority.Loaded);
+            _log?.Info("Recent screenshot dock expanded from tray");
+        }
+
+        public void HideDock()
+        {
+            HoverPopup.IsOpen = false;
+            if (IsVisible) Hide();
+            _log?.Info("Recent screenshot dock hidden");
         }
 
         void OnStoreChanged()
@@ -72,8 +105,10 @@ namespace CaptureSMX.UI
 
             if (paths.Count == 0)
             {
-                EmptyText.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
-                if (IsVisible) Hide();
+                EmptyText.Visibility = Visibility.Visible;
+                HeaderDivider.Visibility = Visibility.Collapsed;
+                ThumbsPanel.Visibility = Visibility.Collapsed;
+                if (IsVisible) PlaceWindow();
                 return;
             }
             EmptyText.Visibility = Visibility.Collapsed;
@@ -82,10 +117,9 @@ namespace CaptureSMX.UI
                 var item = BuildThumb(path);
                 if (item != null) ThumbsPanel.Children.Add(item);
             }
-            HeaderDivider.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
-            ThumbsPanel.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
-            if (_captureHidden) return;
-            if (!IsVisible) Show();
+            HeaderDivider.Visibility = Visibility.Visible;
+            ThumbsPanel.Visibility = Visibility.Visible;
+            if (_captureHidden || !IsVisible) return;
             PlaceWindow();
             Dispatcher.BeginInvoke(new Action(PlaceWindow), DispatcherPriority.Loaded);
         }
@@ -347,11 +381,7 @@ namespace CaptureSMX.UI
 
         void HeaderButton_Click(object sender, RoutedEventArgs e)
         {
-            _expanded = !_expanded;
-            ThumbsPanel.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
-            HeaderDivider.Visibility = _expanded && ThumbsPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            EmptyText.Visibility = _expanded && ThumbsPanel.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            Dispatcher.BeginInvoke(new Action(PlaceWindow), DispatcherPriority.Loaded);
+            HideDock();
         }
 
         void PlaceWindow()

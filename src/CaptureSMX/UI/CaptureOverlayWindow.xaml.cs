@@ -44,6 +44,7 @@ namespace CaptureSMX.UI
         readonly string _editPath;
         readonly int _vx, _vy, _vw, _vh;
         readonly double _dpiScale = 1.0;
+        double _editScale = 1.0;
         bool _ready;
         bool _hasSelection;
         Rect _selection;
@@ -154,7 +155,8 @@ namespace CaptureSMX.UI
         {
             InitializeComponent();
             EditSource = source ?? throw new ArgumentNullException(nameof(source));
-            _frame = BuildEditFrame(source, out Rectangle imageRect);
+            _frame = BuildEditFrame(source, out Rectangle imageRect, out double editScale);
+            _editScale = editScale > 0.01 ? editScale : 1.0;
             _mode = CaptureOverlayMode.Screenshot;
             _editMode = true;
             _editPath = editPath ?? "";
@@ -162,7 +164,8 @@ namespace CaptureSMX.UI
             _numberLabelEnabled = numberLabelEnabled;
             _vx = _frame.Bounds.X; _vy = _frame.Bounds.Y; _vw = _frame.Bounds.Width; _vh = _frame.Bounds.Height;
             Surface.DrawAction = RenderScene;
-            HintText.Text = "编辑截图 · 可继续添加或调整标注 · Enter 保存 · Esc 取消";
+            Hint.Margin = new Thickness(0, 7, 0, 0);
+            HintText.Text = "编辑截图 · 拖动空白处移动窗口 · Enter 保存 · Esc 取消";
             TextEditor.LostKeyboardFocus += TextEditor_LostKeyboardFocus;
             NumberLabelEditor.LostKeyboardFocus += NumberLabelEditor_LostKeyboardFocus;
             NumberLabelBox.SizeChanged += (s, e) => { if (_numberLabelEditing && _pendingNumber != null && !_numberLabelDragging) PositionNumberLabelEditor(_pendingNumber); };
@@ -176,7 +179,7 @@ namespace CaptureSMX.UI
             _selection = new Rect(imageRect.X - _vx, imageRect.Y - _vy, imageRect.Width, imageRect.Height);
             _tool = ToolKind.Select;
             SelectTool.IsChecked = true;
-            ImportAnnotations(initialAnnotations, _selection.X, _selection.Y);
+            ImportAnnotations(initialAnnotations, _selection.X, _selection.Y, _editScale);
             RecordButton.Visibility = Visibility.Collapsed;
             CancelButton.Content = "取消";
             ScreenshotButton.Content = "保存";
@@ -185,26 +188,27 @@ namespace CaptureSMX.UI
             _ready = true;
         }
 
-        void ImportAnnotations(IEnumerable<AnnotationSnapshot> snapshots, double offsetX, double offsetY)
+        void ImportAnnotations(IEnumerable<AnnotationSnapshot> snapshots, double offsetX, double offsetY, double scale = 1.0)
         {
             if (snapshots == null) return;
-            foreach (var s in snapshots)
+            double s = scale > 0.01 ? scale : 1.0;
+            foreach (var snap in snapshots)
             {
-                if (s == null) continue;
+                if (snap == null) continue;
                 var a = new Annotation
                 {
-                    Kind = s.Kind,
-                    Start = new Point(s.StartX + offsetX, s.StartY + offsetY),
-                    End = new Point(s.EndX + offsetX, s.EndY + offsetY),
-                    Text = s.Text ?? "",
-                    Label = s.Label ?? "",
-                    ColorHex = string.IsNullOrWhiteSpace(s.ColorHex) ? "#FF5A5A" : s.ColorHex,
-                    Thickness = s.Thickness > 0 ? s.Thickness : 3,
-                    FontSize = s.FontSize > 0 ? s.FontSize : 24
+                    Kind = snap.Kind,
+                    Start = new Point(snap.StartX * s + offsetX, snap.StartY * s + offsetY),
+                    End = new Point(snap.EndX * s + offsetX, snap.EndY * s + offsetY),
+                    Text = snap.Text ?? "",
+                    Label = snap.Label ?? "",
+                    ColorHex = string.IsNullOrWhiteSpace(snap.ColorHex) ? "#FF5A5A" : snap.ColorHex,
+                    Thickness = (snap.Thickness > 0 ? snap.Thickness : 3) * s,
+                    FontSize = (snap.FontSize > 0 ? snap.FontSize : 24) * s
                 };
-                if (s.Points != null)
-                    foreach (var pt in s.Points)
-                        a.Points.Add(new Point(pt.X + offsetX, pt.Y + offsetY));
+                if (snap.Points != null)
+                    foreach (var pt in snap.Points)
+                        a.Points.Add(new Point(pt.X * s + offsetX, pt.Y * s + offsetY));
                 if ((a.Kind == AnnotationKind.Pen || a.Kind == AnnotationKind.Highlighter || a.Kind == AnnotationKind.Mosaic) && a.Points.Count == 0)
                 {
                     a.Points.Add(a.Start);
@@ -218,53 +222,70 @@ namespace CaptureSMX.UI
         {
             var list = new List<AnnotationSnapshot>();
             double ox = _selection.X, oy = _selection.Y;
+            double inv = _editMode && _editScale > 0.01 ? 1.0 / _editScale : 1.0;
             foreach (var a in _annotations)
             {
                 var s = new AnnotationSnapshot
                 {
                     Kind = a.Kind,
-                    StartX = a.Start.X - ox,
-                    StartY = a.Start.Y - oy,
-                    EndX = a.End.X - ox,
-                    EndY = a.End.Y - oy,
+                    StartX = (a.Start.X - ox) * inv,
+                    StartY = (a.Start.Y - oy) * inv,
+                    EndX = (a.End.X - ox) * inv,
+                    EndY = (a.End.Y - oy) * inv,
                     Text = a.Text ?? "",
                     Label = a.Label ?? "",
                     ColorHex = a.ColorHex,
-                    Thickness = a.Thickness,
-                    FontSize = a.FontSize
+                    Thickness = a.Thickness * inv,
+                    FontSize = a.FontSize * inv
                 };
                 foreach (var pt in a.Points)
-                    s.Points.Add(new AnnotationPoint { X = pt.X - ox, Y = pt.Y - oy });
+                    s.Points.Add(new AnnotationPoint { X = (pt.X - ox) * inv, Y = (pt.Y - oy) * inv });
                 list.Add(s);
             }
             return list;
         }
 
-        static CapturedBitmap BuildEditFrame(BitmapSource source, out Rectangle imageRect)
+        /// <summary>
+        /// Compact floating editor frame: a dark rounded-style window just large enough for the image
+        /// plus the two-row annotation toolbar beneath it. The surrounding desktop stays visible.
+        /// </summary>
+        static CapturedBitmap BuildEditFrame(BitmapSource source, out Rectangle imageRect, out double scale)
         {
-            var vs = MonitorService.GetVirtualScreenBounds();
             var primary = MonitorService.Enumerate().FirstOrDefault(m => m.IsPrimary);
-            var area = primary != null ? primary.WorkArea : vs;
-            double availW = Math.Max(80, area.Width - 64);
-            double availH = Math.Max(80, area.Height - 64);
-            double scale = Math.Min(1.0, Math.Min(availW / source.PixelWidth, availH / source.PixelHeight));
+            var area = primary != null ? primary.WorkArea : MonitorService.GetVirtualScreenBounds();
+            const int topBar = 44;
+            const int padX = 14;
+            const int bottomArea = 104;
+            const int minWidth = 620;
+            int srcW = Math.Max(1, source.PixelWidth);
+            int srcH = Math.Max(1, source.PixelHeight);
+            double availW = Math.Max(120, area.Width - 40 - padX * 2);
+            double availH = Math.Max(120, area.Height - 40 - topBar - bottomArea);
+            scale = Math.Min(1.0, Math.Min(availW / srcW, availH / srcH));
             if (scale < 0.05) scale = 0.05;
-            int dw = Math.Max(1, (int)Math.Round(source.PixelWidth * scale));
-            int dh = Math.Max(1, (int)Math.Round(source.PixelHeight * scale));
-            int gx = area.Left + (area.Width - dw) / 2;
-            int gy = area.Top + (area.Height - dh) / 2;
-            imageRect = new Rectangle(gx, gy, dw, dh);
+            int dw = Math.Max(1, (int)Math.Round(srcW * scale));
+            int dh = Math.Max(1, (int)Math.Round(srcH * scale));
+            int winW = Math.Max(minWidth, dw + padX * 2);
+            int winH = topBar + dh + bottomArea;
+            int imgX = (winW - dw) / 2;
+            int imgY = topBar;
+            int winX = area.Left + (area.Width - winW) / 2;
+            int winY = area.Top + (area.Height - winH) / 2;
+            imageRect = new Rectangle(winX + imgX, winY + imgY, dw, dh);
 
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
-                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x07, 0x0B, 0x12)), null, new Rect(0, 0, vs.Width, vs.Height));
-                dc.DrawImage(source, new Rect(gx - vs.Left, gy - vs.Top, dw, dh));
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x0B, 0x0F, 0x16)), null, new Rect(0, 0, winW, winH));
+                var border = new Pen(new SolidColorBrush(Color.FromRgb(0x22, 0x30, 0x44)), 1.0);
+                border.Freeze();
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x07, 0x0B, 0x12)), border, new Rect(imgX - 1, imgY - 1, dw + 2, dh + 2));
+                dc.DrawImage(source, new Rect(imgX, imgY, dw, dh));
             }
-            var rtb = new RenderTargetBitmap(vs.Width, vs.Height, 96, 96, PixelFormats.Pbgra32);
+            var rtb = new RenderTargetBitmap(winW, winH, 96, 96, PixelFormats.Pbgra32);
             rtb.Render(dv);
             rtb.Freeze();
-            return new CapturedBitmap { Image = rtb, Bounds = vs };
+            return new CapturedBitmap { Image = rtb, Bounds = new Rectangle(winX, winY, winW, winH) };
         }
 
         static SolidColorBrush Frozen(Color c)
@@ -403,6 +424,12 @@ namespace CaptureSMX.UI
 
             _dpiScalePlaceholder();
             Point p = GetCursorLocal();
+            if (_editMode && _hasSelection && !_selection.Contains(p))
+            {
+                try { DragMove(); } catch { }
+                e.Handled = true;
+                return;
+            }
             if (!_hasSelection)
             {
                 if (!_editMode && _hoverRect.Width >= 8 && _hoverRect.Height >= 8 && _hoverRect.Contains(p))
@@ -2467,6 +2494,7 @@ namespace CaptureSMX.UI
 
         BitmapSource ComposeSelectionBase()
         {
+            if (_editMode && EditSource != null) return EditSource;
             int x = (int)Math.Round(_selection.X), y = (int)Math.Round(_selection.Y);
             int r = (int)Math.Round(_selection.Right), b = (int)Math.Round(_selection.Bottom);
             x = Math.Clamp(x, 0, _vw - 1); y = Math.Clamp(y, 0, _vh - 1);
@@ -2477,8 +2505,36 @@ namespace CaptureSMX.UI
             return cropped;
         }
 
+        BitmapSource ComposeEditSelection()
+        {
+            var src = EditSource;
+            int w = Math.Max(1, src.PixelWidth), h = Math.Max(1, src.PixelHeight);
+            double s = _editScale > 0.01 ? _editScale : 1.0;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawImage(src, new Rect(0, 0, w, h));
+                if (_annotations.Count > 0)
+                {
+                    var tg = new TransformGroup();
+                    tg.Children.Add(new ScaleTransform(1.0 / s, 1.0 / s));
+                    tg.Children.Add(new TranslateTransform(-_selection.X / s, -_selection.Y / s));
+                    tg.Freeze();
+                    dc.PushTransform(tg);
+                    foreach (var a in _annotations) DrawAnnotation(dc, a);
+                    dc.Pop();
+                }
+            }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            _log?.Info($"Screenshot composed (edit): image=({w},{h}) displayScale={s:F2} annotations={_annotations.Count}");
+            return rtb;
+        }
+
         BitmapSource ComposeSelection()
         {
+            if (_editMode && EditSource != null) return ComposeEditSelection();
             int x = (int)Math.Round(_selection.X), y = (int)Math.Round(_selection.Y);
             int r = (int)Math.Round(_selection.Right), b = (int)Math.Round(_selection.Bottom);
             x = Math.Clamp(x, 0, _vw - 1); y = Math.Clamp(y, 0, _vh - 1);

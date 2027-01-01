@@ -130,7 +130,18 @@ namespace CaptureSMX
         void OnTrayCommand(string command)
         {
             if (_exiting) return;
-            _ = HandleCommandLine(command);
+            // Never open the modal capture overlay directly inside the NotifyIcon WinForms
+            // mouse callback; marshal to the WPF dispatcher so the shell event finishes first.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_exiting) return;
+                try { _ = HandleCommandLine(command); }
+                catch (Exception ex)
+                {
+                    _log?.Error("处理托盘命令失败: " + command, ex);
+                    _tray?.ShowTip("操作失败：" + ex.Message, System.Windows.Forms.ToolTipIcon.Error);
+                }
+            }));
         }
 
         async Task HandleCommandLine(string commandLine)
@@ -160,6 +171,10 @@ namespace CaptureSMX
                     case "--stop":
                     case "stop":
                         await StopRecordingFromCommandAsync();
+                        break;
+                    case "--show-recent":
+                    case "show-recent":
+                        _recentWindow?.ShowFromTray();
                         break;
                     case "--update":
                     case "update":

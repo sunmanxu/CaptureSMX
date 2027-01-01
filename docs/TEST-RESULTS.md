@@ -440,3 +440,17 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 开机自启同步 | 设置窗口 `AutoStartToggle` 从 On 关掉并保存：`settings.json` AutoStart=False，`HKCU\...\Run\CaptureSMX` 值已删除；重新打开设置显示 Off，打开保存后注册表值恢复为 `"E:\Program Files\CaptureSMX\CaptureSMX.exe"`、AutoStart=True；托盘命令 `--toggle-autostart` 连续两次切换均同步配置与注册表 | 通过 |
 | 智能悬停识别按钮 / 窗口 | 运行记事本并打开框选覆盖层：鼠标移到「最小化」按钮自动高亮该按钮，日志 `Smart hover detected: [按钮 · 最小化] rect=(1504,580,47,30)`，标签显示「按钮 · 最小化 47 × 30」；单击一次选中该框并按 Enter，保存的截图尺寸精确为 `47×30`；移入记事本空白区识别为「窗口 · 无标题 - 记事本 1604×450」；证据 `docs/evidence/home-smart-hover.png` | 通过 |
 | 手动拖拽不受影响 | 带悬停识别时在记事本内按住鼠标拖动 `300×150` 再松开：自动取消悬停候选并转为自由框选，保存截图尺寸 `300×150` | 通过 |
+
+---
+
+## 2.21 任务栏图标点击、最近截图栏按需展开与悬浮编辑窗口
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 左键任务栏图标 | 实际物理鼠标左键点击任务栏 CaptureSMX 四色 C 图标：日志 `Tray icon clicked: Left` → `Capture overlay ready`，截图覆盖层正常打开；`Esc` 取消后无 ERROR/WARN、进程保持运行。托盘点击命令改为 `Dispatcher.BeginInvoke` 异步派发，不在 NotifyIcon 回调内直接打开模态窗口，并增加点击与异常日志 | 通过 |
+| 最近截图栏默认隐藏 | 启动后仅存在托盘进程，无 `CaptureSMX 最近截图` 窗口；左键截图并取消后仍不自动弹出 | 通过 |
+| 右键任务栏图标展开最近截图栏 | 实际右键点击任务栏图标：日志 `Tray icon clicked: Right` → `Recent screenshot dock expanded from tray`，底部出现「最近截图」栏（12 张缩略图），同时托盘菜单在任务栏上方展开；证据 `docs/evidence/home-tray-right-dock.png` | 通过 |
+| 收起最近截图栏 | 点击栏头「最近截图」按钮后窗口隐藏（日志 `Recent screenshot dock hidden`）；之后左键截图、取消，栏保持隐藏；再次右键任务栏图标重新展开。展开状态下左键截图会临时隐藏，取消后恢复展开 | 通过 |
+| 悬浮编辑窗口 | 在最近截图栏悬停第一张缩略图点击铅笔：打开 `CaptureSMX 截图` 窗口，窗口尺寸 `763×664`（位于 `898,368`），并非全屏；图片 `735×516` 居中显示，图片下方为双行标注工具栏，周围桌面保持可见；日志 `Capture overlay ready: mode=Screenshot virtual=(898,368,763,664) windowDip=763.0x664.0`；证据 `docs/evidence/home-float-edit.png` | 通过 |
+| 悬浮窗口拖动 | 在悬浮编辑窗口左上空白处按住拖动 `(+60,+40)`：窗口位置从 `898,368` 变为 `958,408`，尺寸保持不变 | 通过 |
+| 悬浮窗口保存 | 直接按 `Enter` 保存：日志 `Screenshot composed (edit): image=(735,516) displayScale=1.00 annotations=1` → `Screenshot re-edited ... (735x516, annotations=1)`；保存 PNG 尺寸仍为 `735×516`，原有 1 个可编辑标注完整保留，编辑窗口关闭后最近截图栏恢复显示 | 通过 |

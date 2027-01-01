@@ -52,6 +52,7 @@ namespace CaptureSMX.Services
             _stopItem = MakeItem("停止录屏", "stop", "快捷键");
             _menu.Items.Add(_stopItem);
             _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(MakeItem("最近截图", "show-recent"));
             _menu.Items.Add(MakeItem("检查更新...", "update"));
             _menu.Items.Add(MakeItem("设置...", "settings"));
             _autoStartItem = MakeItem("开机自启", "toggle-autostart");
@@ -74,13 +75,22 @@ namespace CaptureSMX.Services
             };
             _icon.MouseClick += (s, e) =>
             {
-                if (e.Button == MouseButtons.Left)
+                try
                 {
-                    _command("screenshot");
+                    _log?.Info($"Tray icon clicked: {e.Button}");
+                    if (e.Button == MouseButtons.Left)
+                    {
+                        _command("screenshot");
+                    }
+                    else if (e.Button == MouseButtons.Right)
+                    {
+                        _command("show-recent");
+                        ShowTrayMenu();
+                    }
                 }
-                else if (e.Button == MouseButtons.Right)
+                catch (Exception ex)
                 {
-                    ShowTrayMenu();
+                    _log?.Error("处理托盘图标点击失败", ex);
                 }
             };
         }

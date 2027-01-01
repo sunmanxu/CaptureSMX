@@ -92,7 +92,7 @@
             </Border.Effect>
             <StackPanel Orientation="Horizontal" Margin="7,6" VerticalAlignment="Center">
                 <Button x:Name="HeaderButton" Style="{StaticResource HeaderBtn}" Click="HeaderButton_Click"
-                        ToolTip="展开 / 收起最近截图" AutomationProperties.Name="最近截图" AutomationProperties.AutomationId="RecentHeaderButton">
+                        ToolTip="收起最近截图（右键任务栏软件图标可再次展开）" AutomationProperties.Name="最近截图" AutomationProperties.AutomationId="RecentHeaderButton">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Path Style="{StaticResource HeaderIcon}" Data="{StaticResource IconGallery}"/>
                         <TextBlock Text="最近截图" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
