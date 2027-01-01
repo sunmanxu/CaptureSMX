@@ -139,7 +139,6 @@ namespace CaptureSMX.UI
             TextEditor.LostKeyboardFocus += TextEditor_LostKeyboardFocus;
             NumberLabelEditor.LostKeyboardFocus += NumberLabelEditor_LostKeyboardFocus;
             NumberLabelBox.SizeChanged += (s, e) => { if (_numberLabelEditing && _pendingNumber != null && !_numberLabelDragging) PositionNumberLabelEditor(_pendingNumber); };
-            NumberLabelToggle.IsChecked = _numberLabelEnabled;
             Root.SizeChanged += (s, e) => { UpdateFloatingUi(); Surface.Redraw(); };
             // Tool shortcuts must not be swallowed by a Chinese IME; IME is enabled only while typing text.
             InputMethod.SetIsInputMethodEnabled(Root, false);
@@ -174,7 +173,6 @@ namespace CaptureSMX.UI
             TextEditor.LostKeyboardFocus += TextEditor_LostKeyboardFocus;
             NumberLabelEditor.LostKeyboardFocus += NumberLabelEditor_LostKeyboardFocus;
             NumberLabelBox.SizeChanged += (s, e) => { if (_numberLabelEditing && _pendingNumber != null && !_numberLabelDragging) PositionNumberLabelEditor(_pendingNumber); };
-            NumberLabelToggle.IsChecked = _numberLabelEnabled;
             Root.SizeChanged += (s, e) => { UpdateFloatingUi(); Surface.Redraw(); };
             InputMethod.SetIsInputMethodEnabled(Root, false);
             InputMethod.SetIsInputMethodEnabled(Surface, false);
@@ -387,6 +385,8 @@ namespace CaptureSMX.UI
             base.OnPreviewMouseRightButtonDown(e);
             if (!_ready) return;
             e.Handled = true;
+            // 右键取消仅在没有框选选区时生效；画好框之后右键不再取消。
+            if (_hasSelection) return;
             _log?.Info("Overlay cancelled by right click");
             Cancel();
         }
@@ -1478,14 +1478,6 @@ namespace CaptureSMX.UI
             }
         }
 
-        void NumberLabelToggle_Changed(object sender, RoutedEventArgs e)
-        {
-            if (!_ready) return;
-            _numberLabelEnabled = NumberLabelToggle.IsChecked == true;
-            if (!_numberLabelEnabled && _numberLeaderPlacing) CancelNumberLeaderPlacement();
-            if (!_numberLabelEnabled && _numberLabelEditing) CommitNumberLabel();
-        }
-
         void Size_Checked(object sender, RoutedEventArgs e)
         {
             if (!_ready) return;
@@ -2124,26 +2116,29 @@ namespace CaptureSMX.UI
             bool hoverPreview = !showSel && !_editMode && _drag != DragKind.Create &&
                                 _hoverRect.Width >= 2 && _hoverRect.Height >= 2;
             Rect frameRect = showSel ? _selection : (hoverPreview ? _hoverRect : Rect.Empty);
-            if (frameRect.Width > 0 && frameRect.Height > 0)
+            if (_editMode)
             {
-                var geo = new StreamGeometry { FillRule = FillRule.EvenOdd };
-                using (var g = geo.Open())
+                if (frameRect.Width > 0 && frameRect.Height > 0)
                 {
-                    g.BeginFigure(new Point(0, 0), true, true);
-                    g.LineTo(new Point(_vw, 0), true, false);
-                    g.LineTo(new Point(_vw, _vh), true, false);
-                    g.LineTo(new Point(0, _vh), true, false);
-                    g.BeginFigure(frameRect.TopLeft, true, true);
-                    g.LineTo(new Point(frameRect.Right, frameRect.Top), true, false);
-                    g.LineTo(new Point(frameRect.Right, frameRect.Bottom), true, false);
-                    g.LineTo(new Point(frameRect.Left, frameRect.Bottom), true, false);
+                    var geo = new StreamGeometry { FillRule = FillRule.EvenOdd };
+                    using (var g = geo.Open())
+                    {
+                        g.BeginFigure(new Point(0, 0), true, true);
+                        g.LineTo(new Point(_vw, 0), true, false);
+                        g.LineTo(new Point(_vw, _vh), true, false);
+                        g.LineTo(new Point(0, _vh), true, false);
+                        g.BeginFigure(frameRect.TopLeft, true, true);
+                        g.LineTo(new Point(frameRect.Right, frameRect.Top), true, false);
+                        g.LineTo(new Point(frameRect.Right, frameRect.Bottom), true, false);
+                        g.LineTo(new Point(frameRect.Left, frameRect.Bottom), true, false);
+                    }
+                    geo.Freeze();
+                    dc.DrawGeometry(_dimBrush, null, geo);
                 }
-                geo.Freeze();
-                dc.DrawGeometry(_dimBrush, null, geo);
-            }
-            else
-            {
-                dc.DrawRectangle(_dimFullBrush, null, new Rect(0, 0, _vw, _vh));
+                else
+                {
+                    dc.DrawRectangle(_dimFullBrush, null, new Rect(0, 0, _vw, _vh));
+                }
             }
 
             if (showSel && _selection.Width > 0 && _selection.Height > 0)
