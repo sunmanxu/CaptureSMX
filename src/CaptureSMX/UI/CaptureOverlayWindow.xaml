@@ -191,7 +191,7 @@
             </Setter>
         </Style>
         <!-- Tool icons: Lucide Icons v1.98.0 (ISC / MIT for Feather-derived icons), see THIRD-PARTY-NOTICES.md -->
-        <PathGeometry x:Key="IconSelect" Figures="M13.97 15.76a3 3 0 0 1 1.8-1.8l5.71-2.08a1 1 0 0 0-.1-1.8l-17-7a1 1 0 0 0-1.3 1.3l7 17a1 1 0 0 0 1.86-.04z"/>
+        <PathGeometry x:Key="IconSelect" Figures="M18 11.5V9a2 2 0 0 0-2-2 2 2 0 0 0-2 2v1.4 M14 10V8a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2 M10 9.9V9a2 2 0 0 0-2-2 2 2 0 0 0-2 2v5 M6 14a2 2 0 0 0-2-2 2 2 0 0 0-2 2 M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8 2 2 0 1 1 4 0"/>
         <PathGeometry x:Key="IconRect" Figures="M 5,3 H 19 A 2,2 0 0 1 21,5 V 19 A 2,2 0 0 1 19,21 H 5 A 2,2 0 0 1 3,19 V 5 A 2,2 0 0 1 5,3 Z"/>
         <PathGeometry x:Key="IconEllipse" Figures="M 2,12 A 10,10 0 1 1 22,12 A 10,10 0 1 1 2,12 Z"/>
         <PathGeometry x:Key="IconLine" Figures="M 22,2 L 2,22"/>
@@ -203,6 +203,7 @@
         <PathGeometry x:Key="IconMosaic" Figures="M 3,9 H 21 M 3,15 H 21 M 9,3 V 21 M 15,3 V 21 M 5,3 H 19 A 2,2 0 0 1 21,5 V 19 A 2,2 0 0 1 19,21 H 5 A 2,2 0 0 1 3,19 V 5 A 2,2 0 0 1 5,3 Z"/>
         <PathGeometry x:Key="IconUndo" Figures="M 9,14 L 4,9 L 9,4 M 4,9 H 14.5 A 5.5,5.5 0 0 1 20,14.5 A 5.5,5.5 0 0 1 14.5,20 H 11"/>
         <PathGeometry x:Key="IconRedo" Figures="M 15,14 L 20,9 L 15,4 M 20,9 H 9.5 A 5.5,5.5 0 0 0 4,14.5 A 5.5,5.5 0 0 0 9.5,20 H 13"/>
+        <PathGeometry x:Key="IconPin" Figures="M12 17v5 M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
         <Style x:Key="ToolIcon" TargetType="Path">
             <Setter Property="Width" Value="16"/>
             <Setter Property="Height" Value="16"/>
@@ -269,7 +270,7 @@
                 </Border.Effect>
                 <StackPanel Orientation="Vertical">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <RadioButton x:Name="SelectTool" Tag="Select" GroupName="Tools" IsChecked="True" Style="{StaticResource ToolRadio}" Checked="Tool_Checked" ToolTip="选择（V）" AutomationProperties.Name="选择">
+                        <RadioButton x:Name="SelectTool" Tag="Select" GroupName="Tools" IsChecked="True" Style="{StaticResource ToolRadio}" Checked="Tool_Checked" ToolTip="选择 / 移动（V）" AutomationProperties.Name="选择">
                             <Path Style="{StaticResource ToolIcon}" Data="{StaticResource IconSelect}"/>
                         </RadioButton>
                         <RadioButton x:Name="RectTool" Tag="Rect" GroupName="Tools" Style="{StaticResource ToolRadio}" Checked="Tool_Checked" ToolTip="矩形（R）" AutomationProperties.Name="矩形">
@@ -310,6 +311,8 @@
                         <ToggleButton x:Name="NumberLabelToggle" Content="序号+字" Style="{StaticResource ToolToggle}" IsChecked="True"
                                       Checked="NumberLabelToggle_Changed" Unchecked="NumberLabelToggle_Changed"
                                       ToolTip="开启后：单击打序号，移动鼠标拉引线，再单击输入文字，文字框可拖动精调" AutomationProperties.AutomationId="NumberLabelToggle"/>
+                        <Border Width="1" Height="16" Background="#2B3E58" Margin="5,0" VerticalAlignment="Center"/>
+                        <Button x:Name="RecordButton" Style="{StaticResource SecondaryBtn}" Click="Record_Click" ToolTip="录制当前选区" Content="● 录屏" AutomationProperties.Name="● 录屏"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,5,0,0">
                         <Border Background="#101925" BorderBrush="#26374D" BorderThickness="1" CornerRadius="9" Padding="3,0" Height="30">
@@ -336,9 +339,10 @@
                         </Border>
                         <Border Width="1" Height="16" Background="#2B3E58" Margin="6,0" VerticalAlignment="Center"/>
                         <Button x:Name="CancelButton" Content="取消" Style="{StaticResource CancelButton}" Click="Cancel_Click" ToolTip="取消（Esc）"/>
-                        <Button x:Name="PinButton" Content="置顶" Style="{StaticResource SecondaryBtn}" Click="Pin_Click" ToolTip="把当前选区贴到屏幕最上层（Ctrl+Enter）" AutomationProperties.AutomationId="PinButton"/>
-                        <Button x:Name="ScreenshotButton" Content="完成 Enter" Style="{StaticResource PrimaryBtn}" Click="Screenshot_Click" ToolTip="保存并复制截图（Enter）"/>
-                        <Button x:Name="RecordButton" Content="● 录屏" Style="{StaticResource SecondaryBtn}" Click="Record_Click" ToolTip="录制当前选区"/>
+                        <Button x:Name="PinButton" Style="{StaticResource SecondaryBtn}" Width="34" Padding="0" Click="Pin_Click" ToolTip="把当前选区贴到屏幕最上层（Ctrl+Enter）" AutomationProperties.Name="置顶" AutomationProperties.AutomationId="PinButton">
+                            <Path Style="{StaticResource ButtonIcon}" Data="{StaticResource IconPin}"/>
+                        </Button>
+                        <Button x:Name="ScreenshotButton" Content="完成" Style="{StaticResource PrimaryBtn}" Click="Screenshot_Click" ToolTip="保存并复制截图（Enter）"/>
                     </StackPanel>
                 </StackPanel>
             </Border>

@@ -300,6 +300,22 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 
 > 本轮部署产物：`CaptureSMX.dll` 514,560 字节 / SHA-256 `94EE65C506912E8915C12D856E80C98237C43837B1587FE85A63F9533A14EC37`，`CaptureSMX.exe` 362,496 字节 / SHA-256 `7D6C2A8C34D49B4B1A3791DBF660DD3D7E0CE59993B8184FE4B0FB5B22DDF3CF`；版本保持 0.1.0，未打 tag / 未建 Release。
 
+### 2.18 右键取消截图、托盘交互与工具栏最终排版（2027-01-01）
+
+本轮变更（当前测试机显示为 2560×1440、100%，工作区 2560×1400、任务栏高 40px）：① 框选覆盖层新增鼠标右键取消：任何阶段右键直接取消本次截图并关闭覆盖层；② 托盘图标左键单击直接开启区域截图，右键单击弹出托盘菜单；菜单显示后按当前屏幕 `WorkingArea` 回夹，始终位于任务栏上方；③ 工具栏重排：截屏模式下「● 录屏」移到第一行最后（红色圆点），第二行保留颜色 / 大小 / 取消 / 置顶 / 完成；置顶按钮改成 Lucide `pin` 图钉图标；完成按钮文字改为「完成」；选择工具改用 Lucide `grab` 抓手图标；④ `THIRD-PARTY-NOTICES.md` 与图标源文件更新（`grab`、`pin` 加入，移除 `mouse-pointer-2`）。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 截图模式工具栏布局 | 工具按钮 `520,817,32×30` 等；`SelectTool` 名称「选择」、Help「选择 / 移动（V）」；`RecordButton` rect `1024,817,57×30`、名称 `● 录屏`，与工具按钮同一行（Y 差 0）且在 `NumberLabelToggle` `950,817` 之后；`PinButton` rect `967,852,34×30`、名称「置顶」；`ScreenshotButton` rect `1004,852,46×30`、名称「完成」；`CancelButton` `923,852`；录屏按钮内采样到红色像素（`record_red_dot_found=True`）；见 [home-toolbar-final.png](evidence/home-toolbar-final.png) | 通过 |
+| 录屏模式工具栏布局 | `RecordButton` 名称 `● 开始录屏 Enter`、rect `993,817,117×30`，仍在第一行末尾；`ScreenshotButton` 名称「截图」、rect `1003,852,46×30`；见 [home-toolbar-recordmode.png](evidence/home-toolbar-recordmode.png) | 通过 |
+| 右键取消截图 | 截图模式框选并画矩形后右键 `(800,500)`：覆盖层关闭（`overlay_after_rightclick=False`），置顶窗口 0 个，截图目录 PNG 数量无变化（`screenshot_count_delta=0`）；日志 `Overlay cancelled by right click` → `Capture overlay cancelled` | 通过 |
+| 右键取消录屏框选 | `--record` 进入录屏框选后右键：覆盖层关闭（`recordmode_overlay_after_rightclick=False`），日志同上 | 通过 |
+| 置顶图钉按钮可用 | 截图模式点击 `PinButton` 生成置顶窗口，UIA rect `386,286,828×528`（当前 100% 下内容 800×500 + 四周 14px 阴影边距，与选区 `400,300` 精确重合），`Esc` 关闭后窗口消失；日志 `Pin created` / `Pin closed` | 通过 |
+| 托盘菜单显示在任务栏上方 | 在测试进程用反射构造 `TrayService` 并把光标放到任务栏 `(2500,1420)`，调用 `ShowTrayMenu`：菜单 window rect `2339,1125,221×274`，`Bottom=1399 ≤ WorkingArea.Bottom=1400`、`Right=2560`，完整位于工作区内、任务栏上方；见 [home-tray-menu-position.png](evidence/home-tray-menu-position.png) | 通过 |
+| 托盘左键直接截图 | `TrayService` 不再把 `ContextMenuStrip` 绑到 `NotifyIcon`；`_icon.MouseClick` 左键分支直接调用 `_command("screenshot")`，右键分支才调用 `ShowTrayMenu()`（当前环境的任务栏托盘图标未暴露为 UIA Button，未做托盘图标真实鼠标点击自动化，仅代码路径核对与进程正常托盘驻留） | 代码路径核对 |
+
+> 本轮新增测试脚本：`tests/home-feature-toolbar-tray.ps1`（工具栏布局与红点像素采样、右键取消、置顶按钮、录屏模式工具栏）。本轮部署产物：`CaptureSMX.dll` 515,584 字节 / SHA-256 `D1D4B2F73B21D22DEBED3D409926F9E0D261ABBCDE235A94BC0BCBBAC4A193C5`，`CaptureSMX.exe` 362,496 字节 / SHA-256 `A89C75FEB30F7315DB792EC29B7AD3DBFACFC6769DB840469330BFE7963340CA`；版本保持 0.1.0，未打 tag / 未建 Release。
+
 ## 3. 尚未解决的问题 / 限制
 
 1. **硬件编码取决于机器环境**：SMX-家用上 `HardwareAccelerationEnabled=true` 准备阶段返回 `0xC00D6D60`，CaptureSMX 自动回退到 Windows 自带软件 H.264 编码器并记录 HRESULT；公司机 WFHZY08 上同一版本二进制同样参数准备结果为 `hardware=True, fallback=False`，已实测硬件路径成功（含统一框选版 `800×450@30` 连续 6 秒与 `592×364@30` 1.4 秒均硬件编码完成）。若目标机硬件编码不可用，则只能走软件编码。
@@ -392,3 +408,6 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | `home-pin-resized.png` | 拖右下角手柄等比缩小到 98%（内容 781×488，宽高比 1.6） |
 | `home-pin-menu.png` / `home-pin-menu-highlight.png` / `home-pin-menu-sub.png` | 深色圆角右键菜单、键盘高亮「不透明度」、展开不透明度预设子菜单 |
 | `home-pin-two.png` | 两张置顶贴图共存（小贴图 350×220 + 大贴图 80% 不透明度） |
+| `home-toolbar-final.png` | 最终版截屏工具栏：第一行抓手选择图标…「序号+字」、带红点的「● 录屏」；第二行颜色 / 大小胶囊、取消、图钉置顶、完成 |
+| `home-toolbar-recordmode.png` | 录屏入口工具栏：第一行末尾蓝底红点「● 开始录屏 Enter」，第二行保留取消、图钉置顶、截图 |
+| `home-tray-menu-position.png` | 托盘右键菜单完整显示在任务栏上方（菜单 bottom 1399，工作区 bottom 1400） |

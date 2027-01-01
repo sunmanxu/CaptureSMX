@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -90,6 +91,7 @@ namespace CaptureSMX.UI
         readonly SolidColorBrush _countdownBgBrush = Frozen(Color.FromArgb(238, 14, 21, 32));
         readonly SolidColorBrush _dimBrush = Frozen(Color.FromArgb(150, 4, 7, 12));
         readonly SolidColorBrush _dimFullBrush = Frozen(Color.FromArgb(95, 4, 7, 12));
+        readonly SolidColorBrush _recordDotBrush = Frozen(Color.FromRgb(0xFF, 0x52, 0x52));
 
         public CaptureAction Action { get; private set; } = CaptureAction.None;
         public bool Confirmed => Action != CaptureAction.None;
@@ -213,6 +215,15 @@ namespace CaptureSMX.UI
         }
 
         // ---------------------------------------------------------------- input
+
+        protected override void OnPreviewMouseRightButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnPreviewMouseRightButtonDown(e);
+            if (!_ready) return;
+            e.Handled = true;
+            _log?.Info("Overlay cancelled by right click");
+            Cancel();
+        }
 
         protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
         {
@@ -1696,6 +1707,19 @@ namespace CaptureSMX.UI
             if (_numberLabelEditing) PositionNumberLabelEditor(_pendingNumber);
         }
 
+        void SetRecordButtonLabel(string label)
+        {
+            var tb = new TextBlock
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center
+            };
+            tb.Inlines.Add(new Run("●") { Foreground = _recordDotBrush });
+            tb.Inlines.Add(new Run(" " + label));
+            RecordButton.Content = tb;
+            System.Windows.Automation.AutomationProperties.SetName(RecordButton, "● " + label);
+        }
+
         void UpdateActionButtons()
         {
             if (ScreenshotButton == null || RecordButton == null) return;
@@ -1703,16 +1727,16 @@ namespace CaptureSMX.UI
             var secondary = (Style)FindResource("SecondaryBtn");
             if (_mode == CaptureOverlayMode.RecordRegion)
             {
-                RecordButton.Content = "● 开始录屏 Enter";
+                SetRecordButtonLabel("开始录屏 Enter");
                 RecordButton.Style = primary;
                 ScreenshotButton.Content = "截图";
                 ScreenshotButton.Style = secondary;
             }
             else
             {
-                ScreenshotButton.Content = "完成 Enter";
+                ScreenshotButton.Content = "完成";
                 ScreenshotButton.Style = primary;
-                RecordButton.Content = "● 录屏";
+                SetRecordButtonLabel("录屏");
                 RecordButton.Style = secondary;
             }
         }

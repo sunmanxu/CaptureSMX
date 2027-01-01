@@ -35,7 +35,7 @@ CaptureSMX 是框架依赖发布（framework-dependent），目标机器需要�
 
 | 位置 | 用途 | Lucide 图标 | 许可证 |
 | --- | --- | --- | --- |
-| 框选工具栏 | 选择 | `mouse-pointer-2` | ISC |
+| 框选工具栏 | 选择（抓手） | `grab` | ISC |
 | 框选工具栏 | 矩形 | `square` | ISC + MIT（Feather 衍生） |
 | 框选工具栏 | 椭圆 | `circle` | ISC + MIT（Feather 衍生） |
 | 框选工具栏 | 直线 | `slash` | ISC |
@@ -47,6 +47,7 @@ CaptureSMX 是框架依赖发布（framework-dependent），目标机器需要�
 | 框选工具栏 | 马赛克 | `grid-3x3` | ISC |
 | 框选工具栏 | 撤销 | `undo-2` | ISC |
 | 框选工具栏 | 重做 | `redo-2` | ISC |
+| 框选工具栏 | 置顶贴图 | `pin` | ISC |
 | 置顶贴图窗口 | 复制图片 | `copy` | ISC |
 | 置顶贴图窗口 | 另存为 PNG | `save` | ISC |
 | 置顶贴图窗口 | 锁定 | `lock` | ISC |

@@ -69,21 +69,37 @@ namespace CaptureSMX.Services
             {
                 Icon = _appIcon,
                 Text = "CaptureSMX 截图与录屏",
-                Visible = true,
-                ContextMenuStrip = _menu
+                Visible = true
             };
             _icon.MouseClick += (s, e) =>
             {
                 if (e.Button == MouseButtons.Left)
                 {
-                    if (e.Clicks >= 2) _command("settings");
-                    else
-                    {
-                        // Show the menu at the cursor on left click as well (some tray setups swallow right click).
-                        _menu.Show(Cursor.Position);
-                    }
+                    _command("screenshot");
+                }
+                else if (e.Button == MouseButtons.Right)
+                {
+                    ShowTrayMenu();
                 }
             };
+        }
+
+        void ShowTrayMenu()
+        {
+            try
+            {
+                var cursor = Cursor.Position;
+                _menu.Show(cursor);
+                // WinForms may open the strip at the cursor inside the taskbar; clamp it fully
+                // inside the screen working area so it always sits above the taskbar.
+                var wa = Screen.FromPoint(cursor).WorkingArea;
+                int x = Math.Min(_menu.Left, wa.Right - _menu.Width);
+                int y = Math.Min(_menu.Top, wa.Bottom - _menu.Height);
+                x = Math.Max(wa.Left, x);
+                y = Math.Max(wa.Top, y);
+                _menu.Location = new Point(x, y);
+            }
+            catch (Exception ex) { _log?.Error("显示托盘菜单失败", ex); }
         }
 
         ToolStripMenuItem MakeItem(string text, string command, string shortcut = null)
