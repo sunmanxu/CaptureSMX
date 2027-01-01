@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace CaptureSMX.Services
@@ -41,19 +40,8 @@ namespace CaptureSMX.Services
 
     internal sealed class TrayMenu : ContextMenuStrip
     {
-        static readonly IntPtr HwndTopmost = new(-1);
-        const uint SwpNoSize = 0x0001;
-        const uint SwpNoMove = 0x0002;
-        const uint SwpNoActivate = 0x0010;
-        const uint SwpShowWindow = 0x0040;
-        readonly bool _keepAbove;
-
-        [DllImport("user32.dll")]
-        static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
-
-        public TrayMenu(bool keepAbove = true, int minWidth = 216)
+        public TrayMenu(int minWidth = 216)
         {
-            _keepAbove = keepAbove;
             BackColor = TrayMenuColors.Bg;
             ForeColor = TrayMenuColors.Text;
             Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
@@ -75,31 +63,12 @@ namespace CaptureSMX.Services
         {
             base.OnOpened(e);
             ApplyRoundedRegion();
-            if (_keepAbove) KeepAboveTaskbar();
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
             ApplyRoundedRegion();
-        }
-
-        void KeepAboveTaskbar()
-        {
-            try
-            {
-                var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-                int x = Left, y = Top;
-                if (y + Height > wa.Bottom) y = wa.Bottom - Height;
-                if (y < wa.Top) y = wa.Top;
-                if (x < wa.Left) x = wa.Left;
-                if (x + Width > wa.Right) x = wa.Right - Width;
-                if (x != Left || y != Top) Location = new Point(x, y);
-                SetWindowPos(Handle, HwndTopmost, 0, 0, 0, 0,
-                    SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
-                ApplyRoundedRegion();
-            }
-            catch { }
         }
 
         void ApplyRoundedRegion()
@@ -294,7 +263,7 @@ namespace CaptureSMX.Services
 
             _appIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application;
 
-            _menu = new TrayMenu(keepAbove: true, minWidth: ItemW + 12);
+            _menu = new TrayMenu(ItemW + 12);
 
             ToolStripMenuItem AddItem(string text, string glyph, string cmd, string tag = null)
             {
@@ -327,7 +296,7 @@ namespace CaptureSMX.Services
             AddItem("区域录屏", "\uEF04", "record");
             AddItem("全屏录屏（鼠标所在屏幕）", "\uEF07", "record-full");
             _monitorsItem = AddItem("指定显示器录屏", "\uEDD8", null);
-            _monitorsMenu = new TrayMenu(keepAbove: false, minWidth: 190);
+            _monitorsMenu = new TrayMenu(190);
             _monitorsItem.DropDown = _monitorsMenu;
             _stopItem = AddItem("停止录屏", "\uEE83", "stop");
             AddSeparator();
@@ -364,7 +333,8 @@ namespace CaptureSMX.Services
             {
                 Icon = _appIcon,
                 Text = "CaptureSMX 截图与录屏",
-                Visible = true
+                Visible = true,
+                ContextMenuStrip = _menu
             };
             _icon.MouseClick += (s, e) =>
             {
@@ -377,8 +347,9 @@ namespace CaptureSMX.Services
                     }
                     else if (e.Button == MouseButtons.Right)
                     {
+                        // 最近截图边栏由右键唤起；菜单本身交给 NotifyIcon.ContextMenuStrip
+                        // 自动弹出，这样点击外部会自动收起。
                         _command("show-recent");
-                        ShowTrayMenu();
                     }
                 }
                 catch (Exception ex)
@@ -386,15 +357,6 @@ namespace CaptureSMX.Services
                     _log?.Error("处理托盘图标点击失败", ex);
                 }
             };
-        }
-
-        void ShowTrayMenu()
-        {
-            try
-            {
-                _menu.Show(Cursor.Position);
-            }
-            catch (Exception ex) { _log?.Error("显示托盘菜单失败", ex); }
         }
 
         void RebuildMonitors()
