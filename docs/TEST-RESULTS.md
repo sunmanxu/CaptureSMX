@@ -525,3 +525,12 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 暂存行右键「移出暂存」 | 右键暂存行缩略图，菜单为 打开 / 编辑标注 / 打开所在文件夹 / 复制图片 / 复制文件路径 / 移出暂存 / 删除到回收站；点「移出暂存」：日志 `Staged item removed from list (file kept): ...Screenshot_20270102_013732_398.png`，`staged-items.json` 从 2 项变 1 项，`Staged\` 目录里该文件仍在；证据 `docs/evidence/tmp-ctx-staged.png` | 通过 |
 | 暂存持久化与清空隔离 | 重启应用后 `staged-items.json` 原样加载，`--show-recent` 展开两行：暂存行 1 项、最近行 4 项；暂存文件位于 `Pictures\CaptureSMX\Staged\`，与「清空截图与录屏」清理的 Screenshots / Recordings 目录分离，清空缓存不影响暂存 | 通过 |
 | 4K 200% 悬浮编辑窗工具栏不再压图 / 被裁 | 根因：`BuildEditFrame` 的 `topBar=44 / padX=14 / bottomArea=104 / minWidth=620` 是 DIP 设计值却直接当物理像素用，200% 缩放下窗口只有 310×276 DIP（日志 `virtual=(1610,884,620,552) windowDip=310.0x276.0 dpiScale=2.00`），DIP 布局的两行工具栏（高约 70 DIP）放不进 52 DIP 的底部区，只能回退叠到图片上并被窗口裁掉。修复：新增 `NativeMethods.GetDpiForSystem()`，编辑态构造时先 `Toolbar.Measure` 得到实际宽高（DIP），`BuildEditFrame` 内所有设计尺寸 × 缩放换算为物理像素，底部区 = max(104, 工具栏高 + 22) DIP、最小宽 = max(620, 工具栏宽 + 30) DIP。实测同一张 396×300 暂存图进入二次编辑：窗口 `virtual=(1300,862,1240,596)`、`windowDip=620.0x298.0 dpiScale=2.00`，截图（`docs/evidence/tmp-edit-new.png`）显示图片在上、两行完整工具栏（工具 / 撤销重做 / 颜色 / 大小 / 取消 / 图钉 / 保存）完整排在图片下方，无重叠、无裁切 | 通过 |
+
+---
+
+## 2.28 两行悬浮栏去掉「暂存 / 最近」标签，保留悬停底部白条
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 去掉标签 | `RecentScreenshotsWindow.xaml` 删除两行左侧的图标 + 「暂存」「最近」文字（及行内分隔线），两行只保留缩略图，行间保留 1px 细线，空态文字仍在；4 项实际宽度 664 px（2 DIP 边距 + 4×74×2） | 通过 |
+| 悬停底部白条保留 | 鼠标悬停到缩略图上：底部仍显示 2px 白色圆角下划线、四周无蓝边，铅笔 / 垃圾桶按钮与悬停大图照常出现（证据 `docs/evidence/tmp-dock-nolabel.png`） | 通过 |
