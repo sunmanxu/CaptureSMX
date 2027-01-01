@@ -67,8 +67,10 @@ namespace CaptureSMX.UI
         DispatcherTimer _videoThumbTimer;
 
         public event Action<string> EditRequested;
-        /// <summary>Raised when a recent-row item should be copied into the staged row (handled by App).</summary>
+        /// <summary>Raised when a recent-row item should be moved into the staged row (handled by App).</summary>
         public event Action<string> StageRequested;
+        /// <summary>Raised when a staged item is taken out of staging and should go back to the recent row in time order (handled by App).</summary>
+        public event Action<string> UnstageRequested;
 
         public RecentScreenshotsWindow(RecentScreenshotStore store, RecentScreenshotStore stagedStore, Logger log)
         {
@@ -504,12 +506,12 @@ namespace CaptureSMX.UI
             menu.Items.Add(MakeMenuItem("IconLink", "复制文件路径", () => CopyPath(store, path)));
             if (isStagedRow)
             {
-                // 第一行「暂存」→ 只移出暂存列表，保留文件
+                // 第一行「暂存」→ 移出暂存：文件移回截图/录屏目录，并按原来的时间顺序回到「最近」行
                 menu.Items.Add(MakeMenuItem("IconX", "移出暂存", () =>
                 {
                     HoverPopup.IsOpen = false;
-                    store.RemoveEntry(path);
-                    _log?.Info("Staged item removed from list (file kept): " + path);
+                    _log?.Info("Staged item unstage requested: " + path);
+                    UnstageRequested?.Invoke(path);
                 }));
             }
             menu.Items.Add(new Separator { Style = (Style)FindResource("SmxMenuSeparatorStyle") });

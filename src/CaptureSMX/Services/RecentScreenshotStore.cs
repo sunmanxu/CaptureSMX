@@ -192,6 +192,42 @@ namespace CaptureSMX.Services
             }
         }
 
+        /// <summary>按文件名里的时间戳（Screenshot_/Recording_/Staged_yyyyMMdd_HHmmss_fff）取条目时间，取不到用文件修改时间。</summary>
+        public static DateTime GetItemTime(string path)
+        {
+            try
+            {
+                string name = Path.GetFileName(path ?? "");
+                var m = System.Text.RegularExpressions.Regex.Match(name, @"(?:Screenshot|Recording|Staged)_(\d{8}_\d{6}_\d{3})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (m.Success && DateTime.TryParseExact(m.Groups[1].Value, "yyyyMMdd_HHmmss_fff", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dt))
+                    return dt;
+            }
+            catch { }
+            try { return File.GetLastWriteTime(path); } catch { return DateTime.MinValue; }
+        }
+
+        /// <summary>按条目时间倒序插入（最新的在最前），用于「移出暂存」回到最近行的原顺序位置。</summary>
+        public void InsertByTime(string path, DateTime time)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+            string full = Normalize(path);
+            lock (_lock)
+            {
+                PruneMissingLocked();
+                _paths.RemoveAll(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
+                int idx = _paths.Count;
+                for (int i = 0; i < _paths.Count; i++)
+                {
+                    if (GetItemTime(_paths[i]) < time) { idx = i; break; }
+                }
+                _paths.Insert(idx, full);
+                if (_paths.Count > _maxItems) _paths.RemoveRange(_maxItems, _paths.Count - _maxItems);
+                SaveLocked();
+            }
+            _log?.Info("Recent screenshot inserted by time: " + full);
+            Changed?.Invoke();
+        }
+
         /// <summary>Fire Changed (so the dock reloads thumbnails) without adding or reordering; used after in-place re-edit.</summary>
         public void Touch(string path)
         {

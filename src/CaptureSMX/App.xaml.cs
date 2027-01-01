@@ -86,9 +86,11 @@ namespace CaptureSMX
                     }
                 }
                 catch { }
+                RecoverOrphanedStagedFiles();
                 _recentWindow = new RecentScreenshotsWindow(_recentStore, _stagedStore, _log);
                 _recentWindow.EditRequested += path => Dispatcher.BeginInvoke(new Action(() => EditScreenshotFile(path)));
                 _recentWindow.StageRequested += path => Dispatcher.BeginInvoke(new Action(() => StageExistingFile(path)));
+                _recentWindow.UnstageRequested += path => Dispatcher.BeginInvoke(new Action(() => UnstageFile(path)));
                 _hotkeys = new HotkeyManager(_log);
                 _hotkeys.Pressed += OnHotkeyPressed;
                 var hotkeyErrors = _hotkeys.RegisterAll(_settings.Current);
@@ -628,6 +630,96 @@ namespace CaptureSMX
             catch (Exception ex)
             {
                 _log?.Warn("暂存失败: " + ex.Message);
+            }
+        }
+
+        /// <summary>移出暂存：把文件从 Staged 移回截图 / 录屏目录，并按原来的时间顺序插回「最近」行。</summary>
+        void UnstageFile(string stagedPath)
+        {
+            try
+            {
+                if (!RestoreStagedFileToRecent(stagedPath)) _stagedStore?.RemoveEntry(stagedPath ?? "");
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("移出暂存失败: " + ex.Message);
+            }
+        }
+
+        /// <summary>把 Staged 目录里的文件移回截图 / 录屏目录并按时间顺序插回最近行（含标注 sidecar 迁移）。</summary>
+        bool RestoreStagedFileToRecent(string stagedPath)
+        {
+            if (string.IsNullOrWhiteSpace(stagedPath) || !File.Exists(stagedPath)) return false;
+            string src = Path.GetFullPath(stagedPath);
+            bool isVideo = RecentScreenshotStore.IsVideo(src);
+            string dir = isVideo ? _settings.Current.VideoDir : _settings.Current.ScreenshotDir;
+            Directory.CreateDirectory(dir);
+            string ext = Path.GetExtension(src);
+            string name = Path.GetFileNameWithoutExtension(src);
+            // 暂存时如遇重名被追加过 _yyyyMMdd_HHmmss_fff 后缀（形如 Screenshot_..._yyyyMMdd_HHmmss_fff），这里优先还原原文件名
+            var m = System.Text.RegularExpressions.Regex.Match(name, @"^(.*)_\d{8}_\d{6}_\d{3}$");
+            if (m.Success && System.Text.RegularExpressions.Regex.IsMatch(m.Groups[1].Value, @"^(Screenshot|Recording)_\d{8}_\d{6}_\d{3}$"))
+                name = m.Groups[1].Value;
+            string dest = Path.Combine(dir, name + ext);
+            if (File.Exists(dest))
+                dest = Path.Combine(dir, name + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ext);
+            try
+            {
+                File.Move(src, dest);
+            }
+            catch
+            {
+                File.Copy(src, dest, false);
+                try { File.Delete(src); } catch { }
+            }
+            try { _editStore?.Move(src, dest); } catch { }
+            _stagedStore?.RemoveEntry(src);
+            _recentStore?.InsertByTime(dest, RecentScreenshotStore.GetItemTime(dest));
+            _log?.Info($"Staged file restored to recent: {src} -> {dest}");
+            return true;
+        }
+
+        /// <summary>把 Staged 目录里不在暂存列表中的散落文件（旧版「移出暂存」只移出列表留下的）移回最近行。</summary>
+        void RecoverOrphanedStagedFiles()
+        {
+            try
+            {
+                string stagedDir = StagedDir;
+                if (!Directory.Exists(stagedDir)) return;
+                var listed = new HashSet<string>(_stagedStore.Snapshot(), StringComparer.OrdinalIgnoreCase);
+                var files = new DirectoryInfo(stagedDir).GetFiles("*.*", SearchOption.TopDirectoryOnly)
+                    .Where(f => RecentScreenshotStore.IsSupportedFile(f.FullName) && !listed.Contains(f.FullName))
+                    .OrderBy(f => f.LastWriteTimeUtc)
+                    .ToList();
+                // 同一张图的重名副本（旧版复制暂存留下的）只恢复一次，多余的重复件移到回收站
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in _recentStore.Snapshot())
+                {
+                    try { seen.Add(RecentScreenshotStore.GetItemTime(p).Ticks + "|" + new FileInfo(p).Length); } catch { }
+                }
+                foreach (var f in files)
+                {
+                    string key = RecentScreenshotStore.GetItemTime(f.FullName).Ticks + "|" + f.Length;
+                    if (!seen.Add(key))
+                    {
+                        _log?.Info("Orphan staged duplicate skipped (already in recent), moving stray copy to recycle bin: " + f.FullName);
+                        try
+                        {
+                            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
+                                f.FullName,
+                                Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                        }
+                        catch { }
+                        continue;
+                    }
+                    _log?.Info("Recovering orphaned staged file back to recent: " + f.FullName);
+                    RestoreStagedFileToRecent(f.FullName);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("回收散落暂存文件失败: " + ex.Message);
             }
         }
 
