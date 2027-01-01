@@ -23,11 +23,11 @@ namespace CaptureSMX.UI
         const double MinZoom = 0.15;
         const double MaxZoom = 4.0;
 
-        readonly BitmapSource _image;
+        BitmapSource _image;
         readonly System.Drawing.Rectangle _initialRegion;
         readonly double _dpi;
-        readonly double _baseContentW;
-        readonly double _baseContentH;
+        double _baseContentW;
+        double _baseContentH;
         readonly string _defaultDir;
         readonly Logger _log;
         readonly DispatcherTimer _statusTimer;
@@ -46,7 +46,36 @@ namespace CaptureSMX.UI
         NativeMethods.POINT _dragStartCursor;
         double _dragStartLeft, _dragStartTop, _dragStartW, _dragStartH;
 
-        static readonly SolidColorBrush AccentBrush = Frozen(Color.FromRgb(0x57, 0xA9, 0xFF));
+        static SolidColorBrush AccentBrush = Frozen(Color.FromRgb(0x57, 0xA9, 0xFF));
+
+        public BitmapSource CurrentImage => _image;
+        public event Action<PinnedImageWindow> EditRequested;
+
+        public void HideForEdit()
+        {
+            try { Hide(); } catch { }
+        }
+
+        public void RestoreAfterEdit(BitmapSource editedImage)
+        {
+            if (editedImage != null) UpdateImage(editedImage);
+            Show();
+            Topmost = true;
+            Dispatcher.BeginInvoke(new Action(() => { try { Activate(); Focus(); } catch { } }), DispatcherPriority.ApplicationIdle);
+        }
+
+        public void UpdateImage(BitmapSource image)
+        {
+            if (image == null) return;
+            double zoom = _baseContentW > 0 ? _contentW / _baseContentW : 1.0;
+            _image = image;
+            PinImage.Source = image;
+            _baseContentW = image.PixelWidth / _dpi;
+            _baseContentH = image.PixelHeight / _dpi;
+            SetContentSize(_baseContentW * zoom, _baseContentH * zoom);
+            UpdateContentClip();
+            _log?.Info($"Pin image updated: {image.PixelWidth}x{image.PixelHeight}");
+        }
 
         static SolidColorBrush Frozen(Color c)
         {
@@ -132,6 +161,7 @@ namespace CaptureSMX.UI
             if (CopyPinButton == null) return;
             bool compact = _contentW < 118;
             bool tiny = _contentW < 56;
+            EditPinButton.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
             CopyPinButton.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
             SavePinButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             LockPinButton.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
@@ -603,6 +633,21 @@ namespace CaptureSMX.UI
         void Copy_Click(object sender, RoutedEventArgs e) => CopyImage();
         void SaveAs_Click(object sender, RoutedEventArgs e) => SaveAsPng();
         void CloseMenu_Click(object sender, RoutedEventArgs e) => Close();
+
+        void Edit_Click(object sender, RoutedEventArgs e)
+        {
+            if (_locked)
+            {
+                ShowStatus("已锁定位置与尺寸，请先解锁再编辑");
+                FocusPin();
+                return;
+            }
+            _dragMode = DragMode.None;
+            Mouse.Capture(null);
+            HoverBar.Visibility = Visibility.Collapsed;
+            _log?.Info("Pin edit requested");
+            EditRequested?.Invoke(this);
+        }
 
         void LockButton_Click(object sender, RoutedEventArgs e)
         {

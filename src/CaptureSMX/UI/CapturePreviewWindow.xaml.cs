@@ -20,6 +20,7 @@ namespace CaptureSMX.UI
         readonly bool _isVideo;
         readonly Logger _log;
         readonly string _defaultHint;
+        readonly Action<string> _onFileMoved;
         readonly DispatcherTimer _hideTimer;
         readonly DispatcherTimer _statusTimer;
         DispatcherTimer _thumbTimer;
@@ -38,7 +39,7 @@ namespace CaptureSMX.UI
             return b;
         }
 
-        public CapturePreviewWindow(string path, BitmapSource image, bool isVideo, string defaultHint, string badgeText, Logger log)
+        public CapturePreviewWindow(string path, BitmapSource image, bool isVideo, string defaultHint, string badgeText, Logger log, Action<string> onFileMoved = null)
         {
             InitializeComponent();
             _path = path;
@@ -46,6 +47,7 @@ namespace CaptureSMX.UI
             _isVideo = isVideo;
             _log = log;
             _defaultHint = defaultHint ?? "";
+            _onFileMoved = onFileMoved;
             TitleText.Text = Path.GetFileName(path);
             TitleText.ToolTip = path;
             HintText.Text = _defaultHint;
@@ -273,6 +275,7 @@ namespace CaptureSMX.UI
                         SetStatus("已请求移动文件 ✓");
                     }
                     _log?.Info("Preview drag completed (Move): " + _path);
+                    try { _onFileMoved?.Invoke(_path); } catch { }
                 }
                 else if (effect == DragDropEffects.Copy)
                 {

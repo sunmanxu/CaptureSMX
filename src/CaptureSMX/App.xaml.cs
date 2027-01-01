@@ -25,6 +25,8 @@ namespace CaptureSMX
         RecordingManager _recording;
         SettingsWindow _settingsWindow;
         CapturePreviewWindow _previewWindow;
+        RecentScreenshotStore _recentStore;
+        RecentScreenshotsWindow _recentWindow;
         readonly List<PinnedImageWindow> _pinWindows = new();
         bool _captureUiBusy;
         bool _exiting;
@@ -66,6 +68,10 @@ namespace CaptureSMX
             {
                 _settings = new SettingsService(configDir, _log);
                 _screenshots = new ScreenshotService(_log);
+                _recentStore = new RecentScreenshotStore(configDir, _log);
+                if (!_recentStore.ExistedOnLoad) _recentStore.SeedFromDirectory(_settings.Current.ScreenshotDir);
+                _recentWindow = new RecentScreenshotsWindow(_recentStore, _log);
+                _recentWindow.EditRequested += path => Dispatcher.BeginInvoke(new Action(() => EditScreenshotFile(path)));
                 _hotkeys = new HotkeyManager(_log);
                 _hotkeys.Pressed += OnHotkeyPressed;
                 var hotkeyErrors = _hotkeys.RegisterAll(_settings.Current);
@@ -79,6 +85,7 @@ namespace CaptureSMX
                 _tray = new TrayService(OnTrayCommand, () => _recording.IsRecording, () => _settings.Current.AutoStart, MonitorService.Enumerate, _log);
                 _single.CommandReceived += cmd => Dispatcher.BeginInvoke(new Action(async () => await HandleCommandLine(cmd)));
                 _single.StartServer();
+                _recentWindow.RefreshFromStore();
                 _log.Info($"CaptureSMX {Version} started; config={_settings.ConfigPath}; exe={Environment.ProcessPath}");
                 if (!string.IsNullOrEmpty(_startupHotkeyError))
                     _tray.ShowTip("部分快捷键注册失败：" + _startupHotkeyError, System.Windows.Forms.ToolTipIcon.Warning);
@@ -200,6 +207,7 @@ namespace CaptureSMX
                 return;
             }
             _captureUiBusy = true;
+            _recentWindow?.SuspendForCapture();
             try
             {
                 ClosePreviewWindow();
@@ -234,6 +242,7 @@ namespace CaptureSMX
             finally
             {
                 _captureUiBusy = false;
+                _recentWindow?.ResumeAfterCapture();
             }
         }
 
@@ -248,6 +257,7 @@ namespace CaptureSMX
             bool clip = ClipboardService.SetImageAndFile(overlay.ResultImage, path);
             if (clip) _log.Info("Screenshot clipboard copy OK: " + path);
             else _log.Warn("Screenshot clipboard copy failed: " + path);
+            _recentStore?.Add(path);
             // Deliberately no tray balloon / system sound after screenshots: the bottom-left preview
             // window already gives quiet visual feedback, and a right-bottom popup+sound is jarring.
             ShowScreenshotPreview(path, overlay.ResultImage, clip);
@@ -261,6 +271,7 @@ namespace CaptureSMX
                 var pin = new PinnedImageWindow(image, region, dpiScale, _settings?.Current.ScreenshotDir, _log);
                 _pinWindows.Add(pin);
                 pin.Closed += (s, e) => _pinWindows.Remove(pin);
+                pin.EditRequested += p => Dispatcher.BeginInvoke(new Action(() => _ = EditPinnedImageAsync(p)));
                 pin.Show();
                 try
                 {
@@ -283,7 +294,8 @@ namespace CaptureSMX
             int w = image.PixelWidth, h = image.PixelHeight;
             string hint = copied ? "单击可再次复制图片" : "复制到剪贴板失败 · 单击重试";
             ShowPreviewWindow(() => new CapturePreviewWindow(path, image, false,
-                hint, $"{w} × {h}", _log));
+                hint, $"{w} × {h}", _log,
+                movedPath => _recentStore?.RemoveEntry(movedPath)));
         }
 
         void ShowRecordingPreview(RecordingResult r)
@@ -336,6 +348,7 @@ namespace CaptureSMX
                 return;
             }
             _captureUiBusy = true;
+            _recentWindow?.SuspendForCapture();
             try
             {
                 ClosePreviewWindow();
@@ -350,6 +363,7 @@ namespace CaptureSMX
                 bool clip = ClipboardService.SetImageAndFile(frame.Image, path);
                 _log.Info($"Fullscreen screenshot: monitor={mon.DisplayLabel} path={path} clipboard={clip}");
                 if (!clip) _log.Warn("Fullscreen screenshot clipboard copy failed: " + path);
+                _recentStore?.Add(path);
                 ShowScreenshotPreview(path, frame.Image, clip);
             }
             catch (Exception ex)
@@ -357,7 +371,11 @@ namespace CaptureSMX
                 _log.Error("全屏截图失败", ex);
                 ShowError("全屏截图失败", ex);
             }
-            finally { _captureUiBusy = false; }
+            finally
+            {
+                _captureUiBusy = false;
+                _recentWindow?.ResumeAfterCapture();
+            }
             await Task.CompletedTask;
         }
 
@@ -460,6 +478,126 @@ namespace CaptureSMX
             ShowError("录屏失败", ex);
         }
 
+        // ------------------------------------------------------------ image re-edit
+
+        static BitmapSource LoadBitmapSource(string path)
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+
+        static void WritePngFile(BitmapSource image, string path)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp";
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                encoder.Save(fs);
+            File.Move(tmp, path, true);
+        }
+
+        void EditScreenshotFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                _recentStore?.RemoveEntry(path ?? "");
+                return;
+            }
+            if (_captureUiBusy || _recording.IsRecording)
+            {
+                _tray?.ShowTip(_recording.IsRecording ? "正在录屏中，暂时不能编辑截图。" : "请先完成当前截图/选择。");
+                return;
+            }
+            BitmapSource source;
+            try { source = LoadBitmapSource(path); }
+            catch (Exception ex)
+            {
+                _log?.Warn("读取待编辑截图失败: " + ex.Message);
+                _tray?.ShowTip("读取截图失败：" + ShortMessage(ex.Message), System.Windows.Forms.ToolTipIcon.Error);
+                return;
+            }
+            _captureUiBusy = true;
+            _recentWindow?.SuspendForCapture();
+            try
+            {
+                ClosePreviewWindow();
+                var overlay = new CaptureOverlayWindow(source, path, _log, _settings.Current.NumberLabelEnabled);
+                overlay.ShowDialog();
+                if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
+                {
+                    WritePngFile(overlay.ResultImage, path);
+                    try { ClipboardService.SetImageAndFile(overlay.ResultImage, path); } catch { }
+                    _log.Info($"Screenshot re-edited: {path} ({overlay.ResultImage.PixelWidth}x{overlay.ResultImage.PixelHeight})");
+                    _recentStore?.Add(path);
+                }
+                else
+                {
+                    _log.Info("Screenshot edit cancelled: " + path);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("二次编辑截图失败", ex);
+                ShowError("编辑截图失败", ex);
+            }
+            finally
+            {
+                _captureUiBusy = false;
+                _recentWindow?.ResumeAfterCapture();
+            }
+        }
+
+        async Task EditPinnedImageAsync(PinnedImageWindow pin)
+        {
+            if (pin == null || pin.CurrentImage == null) return;
+            if (_captureUiBusy || _recording.IsRecording)
+            {
+                _tray?.ShowTip(_recording.IsRecording ? "正在录屏中，暂时不能编辑贴图。" : "请先完成当前截图/选择。");
+                return;
+            }
+            BitmapSource source = pin.CurrentImage;
+            _captureUiBusy = true;
+            _recentWindow?.SuspendForCapture();
+            var others = _pinWindows.Where(p => !ReferenceEquals(p, pin)).ToList();
+            foreach (var p in others) { try { p.Topmost = false; } catch { } }
+            pin.HideForEdit();
+            BitmapSource edited = null;
+            try
+            {
+                var overlay = new CaptureOverlayWindow(source, "", _log, _settings.Current.NumberLabelEnabled);
+                overlay.ShowDialog();
+                if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
+                {
+                    edited = overlay.ResultImage;
+                    _log.Info($"Pinned image re-edited: {edited.PixelWidth}x{edited.PixelHeight}");
+                }
+                else
+                {
+                    _log.Info("Pinned image edit cancelled");
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("二次编辑置顶贴图失败", ex);
+                ShowError("编辑贴图失败", ex);
+            }
+            finally
+            {
+                pin.RestoreAfterEdit(edited);
+                foreach (var p in others) { try { p.Topmost = true; } catch { } }
+                _captureUiBusy = false;
+                _recentWindow?.ResumeAfterCapture();
+            }
+            await Task.CompletedTask;
+        }
+
         // ------------------------------------------------------------ settings / misc
 
         void ShowSettings()
@@ -545,6 +683,7 @@ namespace CaptureSMX
         protected override void OnExit(ExitEventArgs e)
         {
             try { ClosePreviewWindow(); } catch { }
+            try { _recentWindow?.Close(); } catch { }
             try
             {
                 foreach (var p in _pinWindows.ToArray())

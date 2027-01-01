@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -37,9 +38,11 @@ namespace CaptureSMX.UI
 
     public partial class CaptureOverlayWindow : Window
     {
-        readonly CapturedBitmap _frame;
-        readonly CaptureOverlayMode _mode;
+        CapturedBitmap _frame;
+        CaptureOverlayMode _mode;
         readonly Logger _log;
+        readonly bool _editMode;
+        readonly string _editPath;
         readonly int _vx, _vy, _vw, _vh;
         readonly double _dpiScale = 1.0;
         bool _ready;
@@ -99,6 +102,9 @@ namespace CaptureSMX.UI
         public BitmapSource ResultImage { get; private set; }
         public Rectangle SelectedRegion { get; private set; }
         public MonitorInfo SelectedMonitor { get; private set; }
+        public bool IsEditMode => _editMode;
+        public string EditPath => _editPath;
+        public BitmapSource EditSource { get; }
 
         double SizeFactor => _sizeIndex <= 0 ? 0.75 : (_sizeIndex >= 2 ? 1.5 : 1.0);
         double CurrentFontDip => 22.0 * SizeFactor;
@@ -129,6 +135,74 @@ namespace CaptureSMX.UI
             InputMethod.SetIsInputMethodEnabled(NumberLabelEditor, true);
             UpdateUndoButtons();
             _ready = true;
+        }
+
+        /// <summary>
+        /// Annotation editing overlay for an existing image (recent screenshot or pinned image).
+        /// The source image is displayed centered on the primary work area inside a full-screen
+        /// dark overlay; the whole image is a fixed selection so every annotation tool works and
+        /// Enter/Save returns the composed result cropped back to the image bounds.
+        /// </summary>
+        public CaptureOverlayWindow(BitmapSource source, string editPath, Logger log, bool numberLabelEnabled = true)
+        {
+            InitializeComponent();
+            EditSource = source ?? throw new ArgumentNullException(nameof(source));
+            _frame = BuildEditFrame(source, out Rectangle imageRect);
+            _mode = CaptureOverlayMode.Screenshot;
+            _editMode = true;
+            _editPath = editPath ?? "";
+            _log = log;
+            _numberLabelEnabled = numberLabelEnabled;
+            _vx = _frame.Bounds.X; _vy = _frame.Bounds.Y; _vw = _frame.Bounds.Width; _vh = _frame.Bounds.Height;
+            Surface.DrawAction = RenderScene;
+            HintText.Text = "编辑截图 · 可继续添加或调整标注 · Enter 保存 · Esc 取消";
+            TextEditor.LostKeyboardFocus += TextEditor_LostKeyboardFocus;
+            NumberLabelEditor.LostKeyboardFocus += NumberLabelEditor_LostKeyboardFocus;
+            NumberLabelBox.SizeChanged += (s, e) => { if (_numberLabelEditing && _pendingNumber != null && !_numberLabelDragging) PositionNumberLabelEditor(_pendingNumber); };
+            NumberLabelToggle.IsChecked = _numberLabelEnabled;
+            Root.SizeChanged += (s, e) => { UpdateFloatingUi(); Surface.Redraw(); };
+            InputMethod.SetIsInputMethodEnabled(Root, false);
+            InputMethod.SetIsInputMethodEnabled(Surface, false);
+            InputMethod.SetIsInputMethodEnabled(TextEditor, true);
+            InputMethod.SetIsInputMethodEnabled(NumberLabelEditor, true);
+            _hasSelection = true;
+            _selection = new Rect(imageRect.X - _vx, imageRect.Y - _vy, imageRect.Width, imageRect.Height);
+            _tool = ToolKind.Select;
+            SelectTool.IsChecked = true;
+            RecordButton.Visibility = Visibility.Collapsed;
+            PinButton.Visibility = Visibility.Collapsed;
+            CancelButton.Content = "取消";
+            ScreenshotButton.Content = "保存";
+            ScreenshotButton.ToolTip = "保存编辑结果（Enter）";
+            UpdateUndoButtons();
+            _ready = true;
+        }
+
+        static CapturedBitmap BuildEditFrame(BitmapSource source, out Rectangle imageRect)
+        {
+            var vs = MonitorService.GetVirtualScreenBounds();
+            var primary = MonitorService.Enumerate().FirstOrDefault(m => m.IsPrimary);
+            var area = primary != null ? primary.WorkArea : vs;
+            double availW = Math.Max(80, area.Width - 64);
+            double availH = Math.Max(80, area.Height - 64);
+            double scale = Math.Min(1.0, Math.Min(availW / source.PixelWidth, availH / source.PixelHeight));
+            if (scale < 0.05) scale = 0.05;
+            int dw = Math.Max(1, (int)Math.Round(source.PixelWidth * scale));
+            int dh = Math.Max(1, (int)Math.Round(source.PixelHeight * scale));
+            int gx = area.Left + (area.Width - dw) / 2;
+            int gy = area.Top + (area.Height - dh) / 2;
+            imageRect = new Rectangle(gx, gy, dw, dh);
+
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x07, 0x0B, 0x12)), null, new Rect(0, 0, vs.Width, vs.Height));
+                dc.DrawImage(source, new Rect(gx - vs.Left, gy - vs.Top, dw, dh));
+            }
+            var rtb = new RenderTargetBitmap(vs.Width, vs.Height, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            return new CapturedBitmap { Image = rtb, Bounds = vs };
         }
 
         static SolidColorBrush Frozen(Color c)
@@ -269,7 +343,7 @@ namespace CaptureSMX.UI
             }
             else if (_tool == ToolKind.Select)
             {
-                int h = HitHandle(p);
+                int h = _editMode ? -1 : HitHandle(p);
                 if (h >= 0)
                 {
                     _selectedAnnotation = null;
@@ -304,15 +378,29 @@ namespace CaptureSMX.UI
                     else if (_selection.Contains(p))
                     {
                         _selectedAnnotation = null;
-                        _drag = DragKind.Move;
-                        _dragStartPhys = p;
-                        _dragStartSelection = _selection;
+                        if (_editMode)
+                        {
+                            Surface.Redraw();
+                        }
+                        else
+                        {
+                            _drag = DragKind.Move;
+                            _dragStartPhys = p;
+                            _dragStartSelection = _selection;
+                        }
                     }
                     else
                     {
                         _selectedAnnotation = null;
-                        ClearAnnotations();
-                        StartCreate(p);
+                        if (!_editMode)
+                        {
+                            ClearAnnotations();
+                            StartCreate(p);
+                        }
+                        else
+                        {
+                            Surface.Redraw();
+                        }
                     }
                 }
             }
@@ -753,6 +841,12 @@ namespace CaptureSMX.UI
 
         int HitHandle(Point p)
         {
+            if (_editMode || !_hasSelection) return -1;
+            return HitHandleCore(p);
+        }
+
+        int HitHandleCore(Point p)
+        {
             var pts = HandlePoints();
             double tol = Math.Max(7.0, 8.0 * LiveDpiScale);
             for (int i = 0; i < pts.Length; i++)
@@ -991,6 +1085,7 @@ namespace CaptureSMX.UI
                 if (ah >= 0) { Cursor = Cursors.SizeAll; return; }
             }
             if (HitAnnotation(p) != null) { Cursor = Cursors.SizeAll; return; }
+            if (_editMode) { Cursor = Cursors.Arrow; return; }
             int h = HitHandle(p);
             if (h < 0) { Cursor = _selection.Contains(p) ? Cursors.SizeAll : Cursors.Cross; return; }
             Cursor = h switch
@@ -1725,6 +1820,17 @@ namespace CaptureSMX.UI
             if (ScreenshotButton == null || RecordButton == null) return;
             var primary = (Style)FindResource("PrimaryBtn");
             var secondary = (Style)FindResource("SecondaryBtn");
+            if (_editMode)
+            {
+                RecordButton.Visibility = Visibility.Collapsed;
+                PinButton.Visibility = Visibility.Collapsed;
+                CancelButton.Content = "取消";
+                ScreenshotButton.Content = "保存";
+                ScreenshotButton.Style = primary;
+                ScreenshotButton.ToolTip = "保存编辑结果（Enter）";
+                System.Windows.Automation.AutomationProperties.SetName(ScreenshotButton, "保存");
+                return;
+            }
             if (_mode == CaptureOverlayMode.RecordRegion)
             {
                 SetRecordButtonLabel("开始录屏 Enter");
@@ -2098,7 +2204,7 @@ namespace CaptureSMX.UI
             borderPen.Freeze();
             dc.DrawRectangle(null, borderPen, _selection);
 
-            bool showHandles = _tool == ToolKind.Select && !_textEditing && !_numberLabelEditing && _selectedAnnotation == null && _drag != DragKind.Draw;
+            bool showHandles = _tool == ToolKind.Select && !_textEditing && !_numberLabelEditing && _selectedAnnotation == null && _drag != DragKind.Draw && !_editMode;
             if (showHandles)
             {
                 double hs = Math.Max(7.0, 5.0 * scale);
