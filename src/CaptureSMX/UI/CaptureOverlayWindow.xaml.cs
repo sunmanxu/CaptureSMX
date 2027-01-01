@@ -82,6 +82,12 @@ namespace CaptureSMX.UI
         DispatcherTimer _countdownTimer;
         int[] _mosaicGrid;
         int _mosaicW, _mosaicH, _mosaicBlock;
+        Rect _hoverRect = Rect.Empty;
+        string _hoverLabel = "";
+        DateTime _lastSmartHoverUtc = DateTime.MinValue;
+        Point _lastSmartHoverPoint = new Point(-9999, -9999);
+        bool _pendingHoverSelect;
+        Rect _pendingHoverRect = Rect.Empty;
         IntPtr _hwnd, _imeDefault;
         readonly Dictionary<string, SolidColorBrush> _brushCache = new();
         readonly Dictionary<int, SolidColorBrush> _rgbBrushCache = new();
@@ -122,8 +128,8 @@ namespace CaptureSMX.UI
             _vx = frame.Bounds.X; _vy = frame.Bounds.Y; _vw = frame.Bounds.Width; _vh = frame.Bounds.Height;
             Surface.DrawAction = RenderScene;
             HintText.Text = mode == CaptureOverlayMode.RecordRegion
-                ? "拖动鼠标框选区域 · 下方可录屏或截图 · Enter 开始录屏 · Esc 取消"
-                : "拖动鼠标框选区域 · 下方可截图或录屏 · Enter 截图 · Esc 取消";
+                ? "移动鼠标自动识别窗口/按钮 · 单击选中 · 拖动自由框选 · Enter 开始录屏 · Esc 取消"
+                : "移动鼠标自动识别窗口/按钮 · 单击选中 · 拖动自由框选 · Enter 截图 · Esc 取消";
             TextEditor.LostKeyboardFocus += TextEditor_LostKeyboardFocus;
             NumberLabelEditor.LostKeyboardFocus += NumberLabelEditor_LostKeyboardFocus;
             NumberLabelBox.SizeChanged += (s, e) => { if (_numberLabelEditing && _pendingNumber != null && !_numberLabelDragging) PositionNumberLabelEditor(_pendingNumber); };
@@ -289,6 +295,10 @@ namespace CaptureSMX.UI
                 Surface.Focus();
                 Keyboard.Focus(Surface);
                 _log?.Info($"Capture overlay ready: mode={_mode} virtual=({_vx},{_vy},{_vw},{_vh}) windowDip={ActualWidth:F1}x{ActualHeight:F1} dpiScale={GetDpiScale():F2}");
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!_editMode) UpdateSmartHover(GetCursorLocal(), true);
+                }), DispatcherPriority.Background);
             }), DispatcherPriority.Loaded);
         }
 
@@ -395,7 +405,22 @@ namespace CaptureSMX.UI
             Point p = GetCursorLocal();
             if (!_hasSelection)
             {
-                StartCreate(p);
+                if (!_editMode && _hoverRect.Width >= 8 && _hoverRect.Height >= 8 && _hoverRect.Contains(p))
+                {
+                    _drag = DragKind.Create;
+                    _dragStartPhys = p;
+                    _pendingHoverSelect = true;
+                    _pendingHoverRect = _hoverRect;
+                    _selection = _hoverRect;
+                    Toolbar.Visibility = Visibility.Collapsed;
+                    Hint.Visibility = Visibility.Collapsed;
+                    Cursor = Cursors.Cross;
+                    Surface.Redraw();
+                }
+                else
+                {
+                    StartCreate(p);
+                }
             }
             else if (_tool == ToolKind.Select)
             {
@@ -961,6 +986,7 @@ namespace CaptureSMX.UI
             Point p = GetCursorLocal();
             if (_drag == DragKind.None)
             {
+                if (!_hasSelection && !_editMode) UpdateSmartHover(p);
                 UpdateHoverCursor(p);
                 return;
             }
@@ -968,6 +994,14 @@ namespace CaptureSMX.UI
             {
                 case DragKind.Create:
                     {
+                        if (_pendingHoverSelect)
+                        {
+                            if ((p - _dragStartPhys).Length < Math.Max(4.0, 4.0 * LiveDpiScale)) break;
+                            _pendingHoverSelect = false;
+                            _pendingHoverRect = Rect.Empty;
+                            _hoverRect = Rect.Empty;
+                            _hoverLabel = "";
+                        }
                         Point cp = ClampPoint(p, BoundsLocal);
                         _selection = Normalize(_dragStartPhys, cp);
                         break;
@@ -1061,6 +1095,27 @@ namespace CaptureSMX.UI
             if (drag == DragKind.Create)
             {
                 _drag = DragKind.None;
+                if (_pendingHoverSelect)
+                {
+                    Rect hr = _pendingHoverRect;
+                    _pendingHoverSelect = false;
+                    _pendingHoverRect = Rect.Empty;
+                    if (hr.Width >= 8 && hr.Height >= 8)
+                    {
+                        _selection = hr;
+                        _hoverRect = Rect.Empty;
+                        _hoverLabel = "";
+                        _hasSelection = true;
+                        _tool = ToolKind.Select;
+                        SelectTool.IsChecked = true;
+                        Hint.Visibility = Visibility.Collapsed;
+                        UpdateUndoButtons();
+                        UpdateFloatingUi();
+                        UpdateHoverCursor(GetCursorLocal());
+                        Surface.Redraw();
+                        return;
+                    }
+                }
                 double min = 8.0;
                 if (_selection.Width >= min && _selection.Height >= min)
                 {
@@ -1079,6 +1134,7 @@ namespace CaptureSMX.UI
                     Hint.Visibility = Visibility.Visible;
                     Toolbar.Visibility = Visibility.Collapsed;
                     Cursor = Cursors.Cross;
+                    UpdateSmartHover(GetCursorLocal(), true);
                 }
                 Surface.Redraw();
                 return;
@@ -1165,6 +1221,67 @@ namespace CaptureSMX.UI
                 1 or 5 => Cursors.SizeNS,
                 _ => Cursors.SizeWE
             };
+        }
+
+        void UpdateSmartHover(Point p, bool force = false)
+        {
+            if (_editMode || _hasSelection || _drag != DragKind.None || _hwnd == IntPtr.Zero) return;
+            var now = DateTime.UtcNow;
+            if (!force)
+            {
+                if ((p - _lastSmartHoverPoint).Length < 3) return;
+                if ((now - _lastSmartHoverUtc).TotalMilliseconds < 90) return;
+            }
+            _lastSmartHoverPoint = p;
+            _lastSmartHoverUtc = now;
+            try
+            {
+                var screen = new System.Drawing.Point(_vx + (int)Math.Round(p.X), _vy + (int)Math.Round(p.Y));
+                var bounds = new Rectangle(_vx, _vy, _vw, _vh);
+                var hit = SmartRegionDetector.Detect(_hwnd, screen, bounds);
+                Rect nr = Rect.Empty;
+                string lbl = "";
+                if (hit != null && hit.LocalBounds.Width >= 8 && hit.LocalBounds.Height >= 8)
+                {
+                    nr = new Rect(hit.LocalBounds.X, hit.LocalBounds.Y, hit.LocalBounds.Width, hit.LocalBounds.Height);
+                    nr.Intersect(new Rect(0, 0, _vw, _vh));
+                    lbl = hit.Label ?? "";
+                }
+                if (nr != _hoverRect || lbl != _hoverLabel)
+                {
+                    _hoverRect = nr;
+                    _hoverLabel = lbl;
+                    if (!nr.IsEmpty)
+                        _log?.Info($"Smart hover detected: [{lbl}] rect=({(int)nr.X},{(int)nr.Y},{(int)nr.Width},{(int)nr.Height})");
+                    Surface.Redraw();
+                }
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("智能悬停识别失败: " + ex.Message);
+            }
+        }
+
+        void DrawHoverChrome(DrawingContext dc)
+        {
+            double scale = LiveDpiScale;
+            var borderPen = new Pen(_accentBrush, Math.Max(1.4, 1.8 * scale));
+            borderPen.Freeze();
+            dc.DrawRectangle(null, borderPen, _hoverRect);
+            string label = string.IsNullOrEmpty(_hoverLabel)
+                ? $"{Math.Max(1, (int)Math.Round(_hoverRect.Width))} × {Math.Max(1, (int)Math.Round(_hoverRect.Height))}"
+                : $"{_hoverLabel}  {Math.Max(1, (int)Math.Round(_hoverRect.Width))} × {Math.Max(1, (int)Math.Round(_hoverRect.Height))}";
+            var ft = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Microsoft YaHei UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                Math.Max(9, 13 * scale), _whiteBrush, 1.0);
+            double padX = 9 * scale, padY = 4 * scale;
+            double lw = ft.Width + padX * 2, lh = ft.Height + padY * 2;
+            double lx = Math.Clamp(_hoverRect.Left, 4, Math.Max(4, _vw - lw - 4));
+            double ly = _hoverRect.Bottom + 7 * scale;
+            if (ly + lh > _vh - 4) ly = _hoverRect.Top - lh - 7 * scale;
+            if (ly < 4) ly = Math.Min(_vh - lh - 4, _hoverRect.Top + 8 * scale);
+            dc.DrawRoundedRectangle(_labelBgBrush, null, new Rect(lx, ly, lw, lh), 5 * scale, 5 * scale);
+            dc.DrawText(ft, new Point(lx + padX, ly + padY));
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -1932,7 +2049,10 @@ namespace CaptureSMX.UI
 
             bool showSel = _hasSelection || (_drag == DragKind.Create && _selection.Width >= 1 && _selection.Height >= 1);
             if (_recordingCountdown && _hasSelection) showSel = true;
-            if (showSel && _selection.Width > 0 && _selection.Height > 0)
+            bool hoverPreview = !showSel && !_editMode && _drag != DragKind.Create &&
+                                _hoverRect.Width >= 2 && _hoverRect.Height >= 2;
+            Rect frameRect = showSel ? _selection : (hoverPreview ? _hoverRect : Rect.Empty);
+            if (frameRect.Width > 0 && frameRect.Height > 0)
             {
                 var geo = new StreamGeometry { FillRule = FillRule.EvenOdd };
                 using (var g = geo.Open())
@@ -1941,10 +2061,10 @@ namespace CaptureSMX.UI
                     g.LineTo(new Point(_vw, 0), true, false);
                     g.LineTo(new Point(_vw, _vh), true, false);
                     g.LineTo(new Point(0, _vh), true, false);
-                    g.BeginFigure(_selection.TopLeft, true, true);
-                    g.LineTo(new Point(_selection.Right, _selection.Top), true, false);
-                    g.LineTo(new Point(_selection.Right, _selection.Bottom), true, false);
-                    g.LineTo(new Point(_selection.Left, _selection.Bottom), true, false);
+                    g.BeginFigure(frameRect.TopLeft, true, true);
+                    g.LineTo(new Point(frameRect.Right, frameRect.Top), true, false);
+                    g.LineTo(new Point(frameRect.Right, frameRect.Bottom), true, false);
+                    g.LineTo(new Point(frameRect.Left, frameRect.Bottom), true, false);
                 }
                 geo.Freeze();
                 dc.DrawGeometry(_dimBrush, null, geo);
@@ -1970,6 +2090,10 @@ namespace CaptureSMX.UI
                     dc.Pop();
                     DrawSelectionChrome(dc);
                 }
+            }
+            else if (hoverPreview)
+            {
+                DrawHoverChrome(dc);
             }
             dc.Pop();
         }

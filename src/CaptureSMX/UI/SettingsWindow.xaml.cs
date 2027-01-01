@@ -24,15 +24,20 @@ namespace CaptureSMX.UI
         readonly SettingsService _settings;
         readonly Logger _log;
         readonly Func<AppSettings, string> _applySettings;
+        readonly Action _installUpdate;
         AppSettings _draft;
+        bool _checkingUpdate;
+        double _lastUpdateProgress;
 
-        public SettingsWindow(SettingsService settings, Logger log, Func<AppSettings, string> applySettings)
+        public SettingsWindow(SettingsService settings, Logger log, Func<AppSettings, string> applySettings, Action installUpdate = null)
         {
             InitializeComponent();
             _settings = settings;
             _log = log;
             _applySettings = applySettings;
+            _installUpdate = installUpdate;
             _draft = settings.Current.Clone();
+            VersionText.Text = "v" + UpdateService.CurrentVersion;
 
             ScreenshotHotkeyBox.Hotkey = _draft.ScreenshotHotkey;
             RecordHotkeyBox.Hotkey = _draft.RecordHotkey;
@@ -54,6 +59,237 @@ namespace CaptureSMX.UI
             UpdateMaxButton();
             StateChanged += (s, e) => UpdateWindowStateVisuals();
             StatusText.Text = "";
+            UpdateProgressTrack.SizeChanged += (s, e) => UpdateProgressFillWidth();
+            UpdateService.Checked += OnUpdateChecked;
+            UpdateService.StateChanged += OnUpdateStateChanged;
+            Loaded += (s, e) =>
+            {
+                RefreshUpdateUi();
+                if (UpdateService.LastResult == null) BeginCheckUpdate();
+            };
+            Closed += (s, e) =>
+            {
+                try { UpdateService.Checked -= OnUpdateChecked; } catch { }
+                try { UpdateService.StateChanged -= OnUpdateStateChanged; } catch { }
+            };
+            RefreshUpdateUi();
+        }
+
+        void OnUpdateChecked(UpdateCheckResult r)
+        {
+            if (_checkingUpdate) return;
+            if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(RefreshUpdateUi));
+        }
+
+        void OnUpdateStateChanged()
+        {
+            if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(RefreshUpdateUi));
+        }
+
+        public void BeginCheckUpdate()
+        {
+            if (_checkingUpdate) return;
+            _ = CheckUpdatesAsync();
+        }
+
+        async System.Threading.Tasks.Task CheckUpdatesAsync()
+        {
+            if (_checkingUpdate) return;
+            _checkingUpdate = true;
+            RefreshUpdateUi();
+            try
+            {
+                _log?.Info("Update check started (settings)");
+                var r = await UpdateService.CheckAsync();
+                _log?.Info($"Update check finished: success={r?.Success} latest={r?.LatestVersion} available={r?.UpdateAvailable} error={r?.Error}");
+            }
+            catch (Exception ex) { _log?.Warn("Update check failed: " + ex.Message); }
+            finally
+            {
+                _checkingUpdate = false;
+                if (!Dispatcher.HasShutdownStarted)
+                {
+                    RefreshUpdateUi();
+                    _ = Dispatcher.BeginInvoke(new Action(RefreshUpdateUi), System.Windows.Threading.DispatcherPriority.Background);
+                }
+            }
+        }
+
+        void UpdateProgressFillWidth()
+        {
+            if (UpdateProgressFill == null || UpdateProgressTrack == null) return;
+            double w = UpdateProgressTrack.ActualWidth;
+            UpdateProgressFill.Width = Math.Max(0, w * Math.Clamp(_lastUpdateProgress, 0, 1));
+        }
+
+        static string FormatBytes(long bytes)
+        {
+            if (bytes <= 0) return "0 B";
+            if (bytes < 1024) return bytes + " B";
+            if (bytes < 1024 * 1024) return (bytes / 1024.0).ToString("0.0") + " KB";
+            return (bytes / 1024.0 / 1024.0).ToString("0.0") + " MB";
+        }
+
+        static string ShortMsg(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "未知错误";
+            s = s.Replace("\r", " ").Replace("\n", " ");
+            return s.Length > 60 ? s.Substring(0, 57) + "..." : s;
+        }
+
+        void RefreshUpdateUi()
+        {
+            if (TxtUpdateStatus == null || BtnUpdateAction == null) return;
+            string current = UpdateService.CurrentVersion;
+            var r = UpdateService.LastResult;
+            TxtUpdateDetail.Text = "当前 v" + current;
+            TxtDownloadCount.Visibility = Visibility.Collapsed;
+            TxtUpdateSub.Visibility = Visibility.Collapsed;
+            UpdateProgressTrack.Visibility = Visibility.Collapsed;
+            _lastUpdateProgress = 0;
+            BtnUpdateAction.IsEnabled = true;
+
+            if (r != null && r.DownloadCount >= 0)
+            {
+                TxtDownloadCount.Text = $"下载 {r.DownloadCount} 次";
+                TxtDownloadCount.Visibility = Visibility.Visible;
+            }
+            if (r != null && r.Releases != null && r.Releases.Count > 0)
+            {
+                TxtUpdateSub.Text = $"共 {r.Releases.Count} 个历史版本可查看";
+                TxtUpdateSub.Visibility = Visibility.Visible;
+            }
+
+            if (UpdateService.IsInstalling)
+            {
+                TxtUpdateStatus.Text = "正在安装更新…";
+                BtnUpdateAction.Content = "安装中…";
+                BtnUpdateAction.IsEnabled = false;
+                return;
+            }
+            if (_checkingUpdate)
+            {
+                TxtUpdateStatus.Text = "正在检查更新…";
+                TxtUpdateDetail.Text = "当前 v" + current + " · 正在连接 GitHub Releases";
+                BtnUpdateAction.Content = "检查中…";
+                BtnUpdateAction.IsEnabled = false;
+                return;
+            }
+            if (r == null)
+            {
+                TxtUpdateStatus.Text = "启动时自动检查更新";
+                BtnUpdateAction.Content = "检查更新";
+                return;
+            }
+            if (!r.Success)
+            {
+                TxtUpdateStatus.Text = "检查更新失败：" + ShortMsg(r.Error);
+                BtnUpdateAction.Content = "重试检查";
+                return;
+            }
+            if (!r.UpdateAvailable)
+            {
+                TxtUpdateStatus.Text = $"已是最新版本 v{r.CurrentVersion}";
+                TxtUpdateDetail.Text = $"当前 v{r.CurrentVersion} · {r.Releases.Count} 个已发布版本";
+                BtnUpdateAction.Content = "检查更新";
+                return;
+            }
+
+            string latest = r.LatestVersion;
+            bool downloaded = UpdateService.IsDownloaded(r);
+            bool partial = UpdateService.HasPartial(r);
+            long pbytes = UpdateService.GetPartialLength(r);
+            long size = r.DownloadSize > 0 ? r.DownloadSize : (UpdateService.TotalBytes > 0 ? UpdateService.TotalBytes : pbytes);
+
+            if (UpdateService.IsDownloading)
+            {
+                double p = Math.Clamp(UpdateService.DownloadProgress, 0, 1);
+                long db = UpdateService.DownloadedBytes, tb = UpdateService.TotalBytes > 0 ? UpdateService.TotalBytes : size;
+                TxtUpdateStatus.Text = $"正在下载 v{latest} · {p * 100:0}%";
+                TxtUpdateDetail.Text = $"当前 v{current} · {FormatBytes(db)} / {FormatBytes(tb)} · 点击取消会保留已下载部分";
+                BtnUpdateAction.Content = "取消下载";
+                SetUpdateProgress(p);
+                return;
+            }
+            if (downloaded)
+            {
+                TxtUpdateStatus.Text = $"新版本 v{latest} 已下载完成";
+                TxtUpdateDetail.Text = $"当前 v{current} · 校验通过 · 点击安装后自动重启更新";
+                BtnUpdateAction.Content = "安装更新";
+                SetUpdateProgress(1);
+                return;
+            }
+            if (partial)
+            {
+                double p = size > 0 ? Math.Clamp((double)pbytes / size, 0, 1) : 0;
+                bool paused = string.IsNullOrEmpty(UpdateService.DownloadError) || UpdateService.DownloadError == "下载已暂停";
+                TxtUpdateStatus.Text = (paused ? "下载已暂停" : "下载中断，可继续") + $" · 已下载 {p * 100:0}%";
+                TxtUpdateDetail.Text = $"当前 v{current} · 已保留 {FormatBytes(pbytes)} / {FormatBytes(size)} · 再次点击将断点续传";
+                BtnUpdateAction.Content = "继续下载";
+                SetUpdateProgress(p);
+                return;
+            }
+            if (UpdateService.DownloadError == "下载已暂停")
+            {
+                TxtUpdateStatus.Text = "下载已暂停";
+                TxtUpdateDetail.Text = $"当前 v{current} · 尚未保留可用分片";
+                BtnUpdateAction.Content = "重新下载";
+                return;
+            }
+            if (!string.IsNullOrEmpty(UpdateService.DownloadError))
+            {
+                TxtUpdateStatus.Text = "下载失败：" + ShortMsg(UpdateService.DownloadError);
+                TxtUpdateDetail.Text = $"当前 v{current} · 更新包 v{latest}";
+                BtnUpdateAction.Content = "重新下载";
+                return;
+            }
+            TxtUpdateStatus.Text = $"发现新版本 v{latest}";
+            TxtUpdateDetail.Text = $"当前 v{current}" + (r.DownloadSize > 0 ? $" · 更新包 {FormatBytes(r.DownloadSize)}" : "");
+            BtnUpdateAction.Content = "下载更新";
+        }
+
+        void SetUpdateProgress(double progress)
+        {
+            _lastUpdateProgress = Math.Clamp(progress, 0, 1);
+            UpdateProgressTrack.Visibility = Visibility.Visible;
+            UpdateProgressFillWidth();
+        }
+
+        void UpdateNotes_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateService.LogInfo("Update notes button clicked");
+            UpdateDialog.Open(this, UpdateService.LastResult, rel =>
+            {
+                var r = UpdateService.LastResult;
+                if (r != null && rel != null && string.Equals(rel.Version, r.LatestVersion, StringComparison.OrdinalIgnoreCase) && r.UpdateAvailable)
+                {
+                    _log?.Info($"Update download requested from dialog: version={r.LatestVersion}");
+                    _ = UpdateService.StartDownload(r);
+                }
+            });
+        }
+
+        async void UpdateAction_Click(object sender, RoutedEventArgs e)
+        {
+            if (UpdateService.IsDownloading)
+            {
+                UpdateService.CancelDownload();
+                return;
+            }
+            var r = UpdateService.LastResult;
+            if (r != null && r.Success && r.UpdateAvailable)
+            {
+                if (UpdateService.IsDownloaded(r))
+                {
+                    _log?.Info($"Update install requested by user: version={r.LatestVersion}");
+                    _installUpdate?.Invoke();
+                    return;
+                }
+                _log?.Info($"Update download requested by user: version={r.LatestVersion} hasPartial={UpdateService.HasPartial(r)}");
+                await UpdateService.StartDownload(r);
+                return;
+            }
+            await CheckUpdatesAsync();
         }
 
         void RefreshMics(string selectId)

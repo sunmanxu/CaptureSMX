@@ -15,7 +15,7 @@ namespace CaptureSMX
 {
     public partial class App : Application
     {
-        const string Version = "0.1.0";
+        string Version => UpdateService.CurrentVersion;
         Logger _log;
         SettingsService _settings;
         SingleInstance _single;
@@ -65,6 +65,7 @@ namespace CaptureSMX
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string configDir = Path.Combine(local, "CaptureSMX");
             _log = new Logger(Path.Combine(configDir, "logs"));
+            UpdateService.SetLogger(_log);
             _editStore = new ScreenshotEditStore(configDir, _log);
             try
             {
@@ -93,6 +94,17 @@ namespace CaptureSMX
                     _tray.ShowTip("部分快捷键注册失败：" + _startupHotkeyError, System.Windows.Forms.ToolTipIcon.Warning);
                 if (args.Length > 0)
                     Dispatcher.BeginInvoke(new Action(async () => await HandleCommandLine(string.Join(" ", args))), DispatcherPriority.ApplicationIdle);
+                Dispatcher.BeginInvoke(new Action(async () =>
+                {
+                    try
+                    {
+                        var r = await UpdateService.CheckAsync();
+                        _log?.Info($"Startup update check: success={r?.Success} latest={r?.LatestVersion} available={r?.UpdateAvailable} error={r?.Error}");
+                        if (r != null && r.Success && r.UpdateAvailable)
+                            _tray?.ShowTip($"发现新版本 v{r.LatestVersion}，可在设置中下载更新。");
+                    }
+                    catch (Exception ex) { _log?.Warn("Startup update check failed: " + ex.Message); }
+                }), DispatcherPriority.ApplicationIdle);
             }
             catch (Exception ex)
             {
@@ -148,6 +160,11 @@ namespace CaptureSMX
                     case "--stop":
                     case "stop":
                         await StopRecordingFromCommandAsync();
+                        break;
+                    case "--update":
+                    case "update":
+                        ShowSettings();
+                        _settingsWindow?.BeginCheckUpdate();
                         break;
                     case "--settings":
                     case "settings":
@@ -635,7 +652,7 @@ namespace CaptureSMX
                 _settingsWindow.Activate();
                 return;
             }
-            var win = new SettingsWindow(_settings, _log, ApplySettings);
+            var win = new SettingsWindow(_settings, _log, ApplySettings, () => _ = InstallUpdateAndExitAsync());
             _settingsWindow = win;
             win.Closed += (s, e) => { if (ReferenceEquals(_settingsWindow, win)) _settingsWindow = null; };
             win.Show();
@@ -676,6 +693,37 @@ namespace CaptureSMX
                 return;
             }
             _tray?.ShowTip(draft.AutoStart ? "已开启开机自启。" : "已关闭开机自启。");
+        }
+
+        async Task InstallUpdateAndExitAsync()
+        {
+            try
+            {
+                var r = UpdateService.LastResult;
+                if (r == null || !UpdateService.IsDownloaded(r))
+                {
+                    _tray?.ShowTip("更新包尚未下载完成，请重新下载。", System.Windows.Forms.ToolTipIcon.Warning);
+                    return;
+                }
+                if (_recording != null && _recording.IsRecording)
+                {
+                    _tray?.ShowTip("正在录屏中，请先停止录屏再安装更新。", System.Windows.Forms.ToolTipIcon.Warning);
+                    return;
+                }
+                string sourceDir = await UpdateService.ExtractDownloadedAsync(r);
+                if (!UpdateService.LaunchInstaller(sourceDir, out string err))
+                {
+                    _tray?.ShowTip("启动更新安装失败：" + ShortMessage(err), System.Windows.Forms.ToolTipIcon.Error);
+                    return;
+                }
+                _log?.Info($"Update installer launched, exiting for version {r.LatestVersion}");
+                await ExitAsync();
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("安装更新失败", ex);
+                ShowError("安装更新失败", ex);
+            }
         }
 
         async Task ExitAsync()

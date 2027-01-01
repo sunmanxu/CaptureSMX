@@ -52,6 +52,7 @@ namespace CaptureSMX.Services
             _stopItem = MakeItem("停止录屏", "stop", "快捷键");
             _menu.Items.Add(_stopItem);
             _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(MakeItem("检查更新...", "update"));
             _menu.Items.Add(MakeItem("设置...", "settings"));
             _autoStartItem = MakeItem("开机自启", "toggle-autostart");
             _menu.Items.Add(_autoStartItem);

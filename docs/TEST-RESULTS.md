@@ -424,3 +424,19 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | `home-toolbar-final.png` | 最终版截屏工具栏：第一行抓手选择图标…「序号+字」、带红点的「● 录屏」；第二行颜色 / 大小胶囊、取消、图钉置顶、完成 |
 | `home-toolbar-recordmode.png` | 录屏入口工具栏：第一行末尾蓝底红点「● 开始录屏 Enter」，第二行保留取消、图钉置顶、截图 |
 | `home-tray-menu-position.png` | 托盘右键菜单完整显示在任务栏上方（菜单 bottom 1399，工作区 bottom 1400） |
+
+---
+
+## 2.20 版本 0.0.1：应用更新（断点续传）、开机自启与智能悬停框选
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 版本号统一 | `CaptureSMX.csproj` 的 Version/AssemblyVersion/FileVersion 更新为 `0.0.1` / `0.0.1.0`；`CaptureSMX.exe` 文件版本读取为 `0.0.1.0`；设置页标题显示 `v0.0.1`；启动日志 `CaptureSMX 0.0.1 started` | 通过 |
+| 启动自动检查更新 | 模拟 Releases 接口（`tests/mock-update-server.ps1`，`CAPTURESMX_UPDATE_URL=http://127.0.0.1:18765/releases`）返回 `v0.0.2`：启动日志 `Startup update check: success=True latest=0.0.2 available=True`；真实 GitHub 仓库无更新时显示 `latest=0.0.1 available=False`；设置卡片显示「发现新版本 v0.0.2」「下载 12 次」「共 1 个历史版本可查看」「下载更新」 | 通过 |
+| 更新内容窗口 | 点击「更新内容」打开 HubSMX 风格版本窗口：左侧 `v0.0.2` 列表、右侧「最新版本 v0.0.2 / 发布日期 2027-01-01 · stable 渠道 · 当前版本 v0.0.1」、更新说明、下载 / 复制链接 / 打开在线更新内容 / 关闭；复制链接后剪贴板为 `http://127.0.0.1:18765/releases/v0.0.2`；`Esc` 关闭；证据 `docs/evidence/home-update-dialog.png` | 通过 |
+| 下载中取消并继续（同进程） | 点击「下载更新」：卡片显示「正在下载 v0.0.2 · 21%」「取消下载」，`.part` 已有 524,288 字节；点击「取消下载」后显示「下载已暂停 · 已下载 22%」「继续下载」，`.part` 保留 622,592 字节；再次点击「继续下载」后服务端日志出现 `GET /asset Range=bytes=622592- -> 206 start=622592`，进度从 37% 继续，最终 `zip_size=2810577`、SHA256 与源文件一致、`.part` 已清理，按钮变为「安装更新」；证据 `home-update-paused.png`、`home-update-settings.png` | 通过 |
+| 取消后关闭重启再继续 | 下载 393,216 字节后取消并结束进程；重新启动后设置卡片显示「下载已暂停 · 已下载 14%」「继续下载」；点击「更新内容 → 下载」后服务端日志 `GET /asset Range=bytes=393216- -> 206 start=393216`，断点续传完成并校验通过（2810577 字节 / SHA256 一致） | 通过 |
+| 更新包解压与安装脚本 | 通过程序集调用 `ExtractDownloadedAsync` 解压到 `staging-v0.0.2`，找到 `CaptureSMX.exe` 与 payload；在临时目标目录测试 `LaunchInstaller`：生成 `apply-update.ps1`，进程退出后脚本通过 robocopy 成功复制全部文件（`robocopy exit=1`），未改动真实安装目录 | 通过 |
+| 开机自启同步 | 设置窗口 `AutoStartToggle` 从 On 关掉并保存：`settings.json` AutoStart=False，`HKCU\...\Run\CaptureSMX` 值已删除；重新打开设置显示 Off，打开保存后注册表值恢复为 `"E:\Program Files\CaptureSMX\CaptureSMX.exe"`、AutoStart=True；托盘命令 `--toggle-autostart` 连续两次切换均同步配置与注册表 | 通过 |
+| 智能悬停识别按钮 / 窗口 | 运行记事本并打开框选覆盖层：鼠标移到「最小化」按钮自动高亮该按钮，日志 `Smart hover detected: [按钮 · 最小化] rect=(1504,580,47,30)`，标签显示「按钮 · 最小化 47 × 30」；单击一次选中该框并按 Enter，保存的截图尺寸精确为 `47×30`；移入记事本空白区识别为「窗口 · 无标题 - 记事本 1604×450」；证据 `docs/evidence/home-smart-hover.png` | 通过 |
+| 手动拖拽不受影响 | 带悬停识别时在记事本内按住鼠标拖动 `300×150` 再松开：自动取消悬停候选并转为自由框选，保存截图尺寸 `300×150` | 通过 |

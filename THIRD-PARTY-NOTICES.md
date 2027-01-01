@@ -1,4 +1,4 @@
-# Third-Party Notices — CaptureSMX 0.1.0
+# Third-Party Notices — CaptureSMX 0.0.1
 
 CaptureSMX 自身源码版权归 SMX / 徐梓峰所有。
 

@@ -352,7 +352,7 @@
                         <Image Width="20" Height="20" Source="pack://application:,,,/Assets/capturesmx.png" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <TextBlock Text="CaptureSMX" Foreground="#F2F6FC" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,0"/>
                         <TextBlock Text="设置" Foreground="{StaticResource SubB}" FontSize="12" VerticalAlignment="Center" Margin="10,1,0,0"/>
-                        <TextBlock Text="v0.1.0" Foreground="{StaticResource DimB}" FontSize="11" VerticalAlignment="Center" Margin="8,1,0,0"/>
+                        <TextBlock x:Name="VersionText" Text="v0.0.1" Foreground="{StaticResource DimB}" FontSize="11" VerticalAlignment="Center" Margin="8,1,0,0"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0">
                         <ToggleButton x:Name="PinButton" Style="{StaticResource PinBtn}" Content="&#xE718;" ToolTip="窗口置顶" AutomationProperties.AutomationId="PinButton" Click="PinButton_Click"/>
@@ -467,6 +467,41 @@
                                     <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="刷新" Click="RefreshMic_Click" AutomationProperties.AutomationId="RefreshMicButton"/>
                                 </Grid>
                                 <TextBlock Text="系统声音与麦克风同时启用时会自动混音；未选麦克风则只录系统声音。录屏控制条已从画面中排除，不会录进视频。" Style="{StaticResource HintText}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- app update -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Margin="18,14,18,14">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="34" Height="34" CornerRadius="10" Background="#162A44" VerticalAlignment="Top">
+                                        <Path Data="M12,3 V15 M7,10 L12,15 L17,10 M5,19 H19" Stroke="#57A9FF" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center" Width="18" Height="18" Stretch="Uniform"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                        <TextBlock Text="应用更新" Style="{StaticResource CardTitle}"/>
+                                        <TextBlock x:Name="TxtUpdateStatus" Text="启动时自动检查更新" Foreground="{StaticResource SubB}" FontSize="11.5" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="TxtUpdateStatus"/>
+                                        <TextBlock x:Name="TxtUpdateSub" Text="" Foreground="{StaticResource DimB}" FontSize="11" Margin="0,2,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="TxtUpdateSub"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="TxtDownloadCount" Grid.Column="2" Text="" Foreground="{StaticResource SubB}" FontSize="11" VerticalAlignment="Top" Margin="8,2,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="TxtDownloadCount"/>
+                                </Grid>
+                                <Border x:Name="UpdateProgressTrack" Height="4" CornerRadius="2" Background="#1B2635" Margin="46,10,0,0" Visibility="Collapsed" ClipToBounds="True">
+                                    <Border x:Name="UpdateProgressFill" Width="0" Height="4" CornerRadius="2" Background="#57A9FF" HorizontalAlignment="Left"/>
+                                </Border>
+                                <Grid Margin="46,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="TxtUpdateDetail" Text="当前 v0.0.1" Foreground="{StaticResource DimB}" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0" AutomationProperties.AutomationId="TxtUpdateDetail"/>
+                                    <Button x:Name="BtnUpdateNotes" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="更新内容" Height="30" Padding="13,0" Margin="0,0,8,0" Click="UpdateNotes_Click" AutomationProperties.AutomationId="BtnUpdateNotes"/>
+                                    <Button x:Name="BtnUpdateAction" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="检查更新" Height="30" Padding="14,0" Click="UpdateAction_Click" AutomationProperties.AutomationId="BtnUpdateAction"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
 
