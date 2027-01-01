@@ -37,6 +37,7 @@ namespace CaptureSMX.Services
                 s.ScreenshotDir = string.IsNullOrWhiteSpace(s.ScreenshotDir) ? AppSettings.DefaultScreenshotDir() : Environment.ExpandEnvironmentVariables(s.ScreenshotDir);
                 s.VideoDir = string.IsNullOrWhiteSpace(s.VideoDir) ? AppSettings.DefaultVideoDir() : Environment.ExpandEnvironmentVariables(s.VideoDir);
                 s.MicrophoneDeviceId ??= "";
+                if (s.RecordCountdownSeconds < 0 || s.RecordCountdownSeconds > 3) s.RecordCountdownSeconds = 1;
                 return s;
             }
             catch (Exception ex)

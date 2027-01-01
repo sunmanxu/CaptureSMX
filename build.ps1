@@ -68,6 +68,10 @@ if ($Deploy) {
         Start-Sleep -Milliseconds 300
     }
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+    # 先清掉旧版本文件（避免自包含安装留下的运行时文件与框架依赖发布混在一起导致启动失败），
+    # 但保留 Inno Setup 的卸载器文件。
+    Get-ChildItem -LiteralPath $installDir -Force | Where-Object { $_.Name -notlike 'unins000.*' } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     Copy-Item -Path (Join-Path $dist '*') -Destination $installDir -Recurse -Force
     Write-Host "Deployed to $installDir\CaptureSMX.exe"
 }

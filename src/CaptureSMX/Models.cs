@@ -18,6 +18,8 @@ namespace CaptureSMX
         public bool TopMost { get; set; } = false;
         public bool NumberLabelEnabled { get; set; } = true;
         public bool ShowPreviewAfterCapture { get; set; } = true;
+        /// <summary>录屏开始前的倒计时秒数：0 = 关闭，1 / 2 / 3 秒。</summary>
+        public int RecordCountdownSeconds { get; set; } = 1;
 
         public static string DefaultScreenshotDir()
         {
@@ -44,7 +46,8 @@ namespace CaptureSMX
                 AutoStart = AutoStart,
                 TopMost = TopMost,
                 NumberLabelEnabled = NumberLabelEnabled,
-                ShowPreviewAfterCapture = ShowPreviewAfterCapture
+                ShowPreviewAfterCapture = ShowPreviewAfterCapture,
+                RecordCountdownSeconds = RecordCountdownSeconds
             };
         }
 
@@ -63,6 +66,8 @@ namespace CaptureSMX
                 errors.Add("录屏保存目录不能为空。");
             if (DefaultFps != 15 && DefaultFps != 30 && DefaultFps != 60)
                 errors.Add("默认帧率只能是 15 / 30 / 60 FPS。");
+            if (RecordCountdownSeconds < 0 || RecordCountdownSeconds > 3)
+                errors.Add("录屏倒计时只能是 关闭 / 1 秒 / 2 秒 / 3 秒。");
             return errors;
         }
     }

@@ -444,6 +444,21 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="120"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="录屏倒计时" Style="{StaticResource RowLabel}"/>
+                                    <ComboBox x:Name="CountdownCombo" Grid.Column="1" Width="160" Style="{StaticResource DarkCombo}" AutomationProperties.AutomationId="CountdownCombo">
+                                        <ComboBoxItem Content="关闭" Tag="0"/>
+                                        <ComboBoxItem Content="1 秒" Tag="1"/>
+                                        <ComboBoxItem Content="2 秒" Tag="2"/>
+                                        <ComboBoxItem Content="3 秒" Tag="3"/>
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="2" Text="默认 1 秒；关闭后选好区域立即开始录屏" Style="{StaticResource HintText}" Margin="14,0,0,0"/>
+                                </Grid>
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="录制鼠标指针" Style="{StaticResource RowLabel}"/>
                                     <CheckBox x:Name="PointerToggle" Grid.Column="1" Style="{StaticResource ToggleCheck}" AutomationProperties.AutomationId="PointerToggle"/>

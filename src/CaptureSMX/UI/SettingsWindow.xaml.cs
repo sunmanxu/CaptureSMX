@@ -48,6 +48,7 @@ namespace CaptureSMX.UI
             FpsCombo.SelectedIndex = _draft.DefaultFps == 15 ? 0 : _draft.DefaultFps == 60 ? 2 : 1;
             PointerToggle.IsChecked = _draft.ShowPointer;
             SystemAudioToggle.IsChecked = _draft.RecordSystemAudio;
+            CountdownCombo.SelectedIndex = Math.Clamp(_draft.RecordCountdownSeconds, 0, 3);
             AutoStartToggle.IsChecked = _draft.AutoStart;
             NumberLabelToggle.IsChecked = _draft.NumberLabelEnabled;
             PreviewToggle.IsChecked = _draft.ShowPreviewAfterCapture;
@@ -352,6 +353,7 @@ namespace CaptureSMX.UI
             draft.ScreenshotDir = (ScreenshotDirBox.Text ?? "").Trim();
             draft.VideoDir = (VideoDirBox.Text ?? "").Trim();
             if (FpsCombo.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int fps)) draft.DefaultFps = fps;
+            if (CountdownCombo.SelectedItem is ComboBoxItem cdItem && int.TryParse(cdItem.Tag?.ToString(), out int countdown)) draft.RecordCountdownSeconds = Math.Clamp(countdown, 0, 3);
             draft.ShowPointer = PointerToggle.IsChecked == true;
             draft.RecordSystemAudio = SystemAudioToggle.IsChecked == true;
             draft.AutoStart = AutoStartToggle.IsChecked == true;
@@ -375,7 +377,7 @@ namespace CaptureSMX.UI
                     _log?.Warn("Settings apply failed: " + err);
                     return;
                 }
-                _log?.Info($"Settings saved: screenshotHotkey={draft.ScreenshotHotkey} recordHotkey={draft.RecordHotkey} fps={draft.DefaultFps} sysAudio={draft.RecordSystemAudio} mic={draft.MicrophoneDeviceId} pointer={draft.ShowPointer} autoStart={draft.AutoStart} numberLabel={draft.NumberLabelEnabled} preview={draft.ShowPreviewAfterCapture} screenshotDir={draft.ScreenshotDir} videoDir={draft.VideoDir}");
+                _log?.Info($"Settings saved: screenshotHotkey={draft.ScreenshotHotkey} recordHotkey={draft.RecordHotkey} fps={draft.DefaultFps} countdown={draft.RecordCountdownSeconds}s sysAudio={draft.RecordSystemAudio} mic={draft.MicrophoneDeviceId} pointer={draft.ShowPointer} autoStart={draft.AutoStart} numberLabel={draft.NumberLabelEnabled} preview={draft.ShowPreviewAfterCapture} screenshotDir={draft.ScreenshotDir} videoDir={draft.VideoDir}");
                 Close();
             }
             catch (Exception ex)

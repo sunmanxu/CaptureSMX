@@ -72,7 +72,7 @@ namespace CaptureSMX
                 _settings = new SettingsService(configDir, _log);
                 _screenshots = new ScreenshotService(_log);
                 _recentStore = new RecentScreenshotStore(configDir, _log);
-                if (!_recentStore.ExistedOnLoad) _recentStore.SeedFromDirectory(_settings.Current.ScreenshotDir);
+                if (!_recentStore.ExistedOnLoad) _recentStore.SeedFromDirectories(new[] { _settings.Current.ScreenshotDir, _settings.Current.VideoDir });
                 _recentWindow = new RecentScreenshotsWindow(_recentStore, _log);
                 _recentWindow.EditRequested += path => Dispatcher.BeginInvoke(new Action(() => EditScreenshotFile(path)));
                 _hotkeys = new HotkeyManager(_log);
@@ -252,7 +252,7 @@ namespace CaptureSMX
                 _log?.Info("Capture overlay begin: capturing virtual screen");
                 var frame = _screenshots.CaptureVirtualScreen();
                 _log?.Info($"Capture overlay frame ready: {frame.Bounds.Width}x{frame.Bounds.Height}");
-                var overlay = new CaptureOverlayWindow(frame, initialMode, _log, _settings.Current.NumberLabelEnabled);
+                var overlay = new CaptureOverlayWindow(frame, initialMode, _log, _settings.Current.NumberLabelEnabled, _settings.Current.RecordCountdownSeconds);
                 _log?.Info("Capture overlay window constructed, showing dialog");
                 overlay.ShowDialog();
                 _log?.Info($"Capture overlay closed: action={overlay.Action}");
@@ -266,8 +266,8 @@ namespace CaptureSMX
                 }
                 else if (overlay.Action == CaptureAction.Record && overlay.SelectedMonitor != null)
                 {
-                    // The unified overlay already showed the 3-second countdown while keeping the
-                    // selection frame visible, so start recording immediately without a second countdown.
+                    // The unified overlay already showed the countdown (settings.RecordCountdownSeconds,
+                    // default 1s) while keeping the selection frame visible, so start recording immediately.
                     await StartRecordingSafeAsync(overlay.SelectedRegion, overlay.SelectedMonitor, false);
                 }
                 else
@@ -510,6 +510,7 @@ namespace CaptureSMX
             if (!string.IsNullOrWhiteSpace(r.Notes)) tipBody += "\n" + ShortMessage(r.Notes);
             if (clip) _tray?.ShowTip(tipBody);
             else _tray?.ShowTip(tipBody, System.Windows.Forms.ToolTipIcon.Warning);
+            _recentStore?.Add(r.Path);
             ShowRecordingPreview(r);
         }
 

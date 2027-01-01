@@ -82,6 +82,7 @@ namespace CaptureSMX.UI
         int _annoHandle = -1;
         bool _recordingCountdown;
         int _countdownRemaining;
+        int _recordCountdownSeconds = 1;
         DispatcherTimer _countdownTimer;
         int[] _mosaicGrid;
         int _mosaicW, _mosaicH, _mosaicBlock;
@@ -122,13 +123,14 @@ namespace CaptureSMX.UI
         double CurrentLabelEditorFontDip => Math.Max(12.0, CurrentFontDip * 0.82);
         double CurrentStrokePhys => 3.0 * SizeFactor * LiveDpiScale;
 
-        public CaptureOverlayWindow(CapturedBitmap frame, CaptureOverlayMode mode, Logger log, bool numberLabelEnabled = true)
+        public CaptureOverlayWindow(CapturedBitmap frame, CaptureOverlayMode mode, Logger log, bool numberLabelEnabled = true, int recordCountdownSeconds = 1)
         {
             InitializeComponent();
             _frame = frame ?? throw new ArgumentNullException(nameof(frame));
             _mode = mode;
             _log = log;
             _numberLabelEnabled = numberLabelEnabled;
+            _recordCountdownSeconds = Math.Max(0, recordCountdownSeconds);
             _vx = frame.Bounds.X; _vy = frame.Bounds.Y; _vw = frame.Bounds.Width; _vh = frame.Bounds.Height;
             Surface.DrawAction = RenderScene;
             HintText.Text = mode == CaptureOverlayMode.RecordRegion
@@ -1936,8 +1938,18 @@ namespace CaptureSMX.UI
 
         void BeginRecordingCountdown()
         {
+            int seconds = Math.Max(0, _recordCountdownSeconds);
+            if (seconds <= 0)
+            {
+                // 设置里关闭了倒计时：选好区域立刻开始录屏
+                Action = CaptureAction.Record;
+                _log?.Info("Recording countdown disabled in overlay; starting immediately");
+                try { DialogResult = true; } catch { }
+                Close();
+                return;
+            }
             _recordingCountdown = true;
-            _countdownRemaining = 3;
+            _countdownRemaining = seconds;
             _drag = DragKind.None;
             _tool = ToolKind.Select;
             SelectTool.IsChecked = true;
@@ -1949,7 +1961,7 @@ namespace CaptureSMX.UI
             _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _countdownTimer.Tick += CountdownTimer_Tick;
             _countdownTimer.Start();
-            _log?.Info($"Recording countdown started in overlay: seconds=3 region=({SelectedRegion.X},{SelectedRegion.Y},{SelectedRegion.Width},{SelectedRegion.Height})");
+            _log?.Info($"Recording countdown started in overlay: seconds={seconds} region=({SelectedRegion.X},{SelectedRegion.Y},{SelectedRegion.Width},{SelectedRegion.Height})");
             Surface.Redraw();
         }
 

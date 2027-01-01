@@ -50,6 +50,12 @@ namespace CaptureSMX.UI
         readonly List<Border> _itemBorders = new();
         IntPtr _clickAwayHook;
         LowLevelMouseProc _clickAwayProc;
+        readonly Queue<(string Path, Image Target)> _videoThumbQueue = new();
+        readonly Dictionary<string, BitmapSource> _videoThumbCache = new(StringComparer.OrdinalIgnoreCase);
+        MediaPlayer _videoThumbPlayer;
+        Image _videoThumbTarget;
+        string _videoThumbPath;
+        DispatcherTimer _videoThumbTimer;
 
         public event Action<string> EditRequested;
 
@@ -189,6 +195,7 @@ namespace CaptureSMX.UI
         {
             var paths = _store.Snapshot();
             HoverPopup.IsOpen = false;
+            _videoThumbQueue.Clear();
             ThumbsPanel.Children.Clear();
             _itemBorders.Clear();
             CountText.Text = paths.Count.ToString();
@@ -216,20 +223,30 @@ namespace CaptureSMX.UI
 
         Border BuildThumb(string path)
         {
-            BitmapSource thumb;
-            try { thumb = LoadBitmap(path, 180); }
-            catch (Exception ex)
+            bool isVideo = RecentScreenshotStore.IsVideo(path);
+            BitmapSource thumb = null;
+            if (!isVideo)
             {
-                _log?.Warn("加载最近截图缩略图失败: " + ex.Message);
-                return null;
+                try { thumb = LoadBitmap(path, 180); }
+                catch (Exception ex)
+                {
+                    _log?.Warn("加载最近截图缩略图失败: " + ex.Message);
+                    return null;
+                }
             }
 
             var image = new Image
             {
                 Source = thumb,
-                Stretch = Stretch.UniformToFill
+                Stretch = Stretch.UniformToFill,
+                Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            if (isVideo)
+            {
+                // 视频先用占位图，排队用 MediaPlayer 抽一帧做缩略图（和左下角预览窗同一套渲染方式）
+                EnqueueVideoThumb(path, image);
+            }
 
             var actions = new StackPanel
             {
@@ -239,13 +256,59 @@ namespace CaptureSMX.UI
                 Margin = new Thickness(0, 3, 3, 0),
                 Visibility = Visibility.Collapsed
             };
-            var editBtn = MakeActionButton("IconEdit", "二次编辑", (s, e) => RequestEdit(path));
+            var editBtn = isVideo
+                ? MakeActionButton("IconPlay", "打开播放", (s, e) => OpenFile(path))
+                : MakeActionButton("IconEdit", "二次编辑", (s, e) => RequestEdit(path));
             var deleteBtn = MakeActionButton("IconTrash", "删除（移到回收站）", (s, e) => DeleteItem(path));
             actions.Children.Add(editBtn);
             actions.Children.Add(deleteBtn);
 
             var host = new Grid();
-            host.Children.Add(image);
+            if (isVideo)
+            {
+                // 视频占位（还没取到缩略图时）；真实的缩略图 Image 叠在占位之上
+                var placeholder = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x10, 0x18, 0x26)) };
+                placeholder.Children.Add(new Path
+                {
+                    Data = (Geometry)FindResource("IconPlay"),
+                    Fill = new SolidColorBrush(Color.FromRgb(0x5E, 0x74, 0x92)),
+                    Width = 18,
+                    Height = 18,
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsHitTestVisible = false
+                });
+                host.Children.Add(placeholder);
+                host.Children.Add(image);
+
+                var badge = new Border
+                {
+                    Width = 16,
+                    Height = 16,
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x0B, 0x12, 0x1B)),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(3, 0, 0, 3),
+                    IsHitTestVisible = false,
+                    Child = new Path
+                    {
+                        Data = (Geometry)FindResource("IconPlay"),
+                        Fill = new SolidColorBrush(Color.FromRgb(0xE6, 0xEE, 0xFA)),
+                        Width = 8,
+                        Height = 8,
+                        Stretch = Stretch.Uniform,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                host.Children.Add(badge);
+            }
+            else
+            {
+                host.Children.Add(image);
+            }
             host.Children.Add(actions);
 
             var defaultBorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x42, 0x5C));
@@ -262,10 +325,12 @@ namespace CaptureSMX.UI
                 Cursor = System.Windows.Input.Cursors.Hand,
                 Child = host,
                 Margin = new Thickness(3, 0, 3, 0),
-                ToolTip = "拖拽复制 · Shift 拖拽移动 · 单击复制 · 双击打开\n铅笔二次编辑 · × 删除到回收站"
+                ToolTip = isVideo
+                    ? "拖拽复制 · Shift 拖拽移动 · 单击复制文件路径 · 双击播放\n▶ 播放 · × 删除到回收站"
+                    : "拖拽复制 · Shift 拖拽移动 · 单击复制 · 双击打开\n铅笔二次编辑 · × 删除到回收站"
             };
-            System.Windows.Automation.AutomationProperties.SetAutomationId(border, "RecentThumb_" + System.IO.Path.GetFileNameWithoutExtension(path));
-            System.Windows.Automation.AutomationProperties.SetName(border, "最近截图 " + System.IO.Path.GetFileName(path));
+            System.Windows.Automation.AutomationProperties.SetAutomationId(border, (isVideo ? "RecentVideo_" : "RecentThumb_") + System.IO.Path.GetFileNameWithoutExtension(path));
+            System.Windows.Automation.AutomationProperties.SetName(border, (isVideo ? "最近录屏 " : "最近截图 ") + System.IO.Path.GetFileName(path));
 
             border.MouseEnter += (s, e) =>
             {
@@ -402,10 +467,13 @@ namespace CaptureSMX.UI
             try
             {
                 if (!File.Exists(path)) return;
-                var bmp = LoadBitmap(path, 720);
+                bool isVideo = RecentScreenshotStore.IsVideo(path);
+                BitmapSource bmp = isVideo
+                    ? (_videoThumbCache.TryGetValue(path, out var cached) ? cached : null)
+                    : LoadBitmap(path, 720);
                 if (bmp == null) return;
                 HoverImage.Source = bmp;
-                HoverCaption.Text = System.IO.Path.GetFileName(path);
+                HoverCaption.Text = System.IO.Path.GetFileName(path) + (isVideo ? " · 录屏" : "");
                 HoverPopup.PlacementTarget = target;
                 HoverPopup.Placement = PlacementMode.Top;
                 HoverPopup.HorizontalOffset = 0;
@@ -416,6 +484,149 @@ namespace CaptureSMX.UI
             {
                 _log?.Warn("显示最近截图放大预览失败: " + ex.Message);
             }
+        }
+
+        // ------------------------------------------------------------ video thumbnails
+
+        void EnqueueVideoThumb(string path, Image target)
+        {
+            target.Tag = path;
+            if (_videoThumbCache.TryGetValue(path, out var cached))
+            {
+                target.Source = cached;
+                target.Visibility = Visibility.Visible;
+                return;
+            }
+            _log?.Info("Video thumb queued: " + path);
+            _videoThumbQueue.Enqueue((path, target));
+            PumpVideoThumbQueue();
+        }
+
+        void PumpVideoThumbQueue()
+        {
+            if (_videoThumbPlayer != null) return;
+            while (_videoThumbQueue.Count > 0)
+            {
+                var (path, target) = _videoThumbQueue.Dequeue();
+                _log?.Info("Video thumb dequeued: " + path + " exists=" + File.Exists(path));
+                if (!File.Exists(path)) continue;
+                if (_videoThumbCache.TryGetValue(path, out var cached))
+                {
+                    target.Source = cached;
+                    target.Visibility = Visibility.Visible;
+                    continue;
+                }
+                try
+                {
+                    var mp = new MediaPlayer { Volume = 0, ScrubbingEnabled = true };
+                    _videoThumbPlayer = mp;
+                    _videoThumbTarget = target;
+                    _videoThumbPath = path;
+                    mp.MediaOpened += VideoThumbPlayer_MediaOpened;
+                    mp.MediaFailed += VideoThumbPlayer_MediaFailed;
+                    mp.Open(new Uri(System.IO.Path.GetFullPath(path), UriKind.Absolute));
+                    _log?.Info("Video thumb open requested");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _log?.Warn("录屏缩略图初始化失败: " + ex.Message);
+                    CloseVideoThumbPlayer();
+                }
+            }
+        }
+
+        void VideoThumbPlayer_MediaOpened(object sender, EventArgs e)
+        {
+            var mp = _videoThumbPlayer;
+            _log?.Info("Video thumb MediaOpened, player=" + (mp != null));
+            if (mp == null) return;
+            try
+            {
+                double seekMs = 250;
+                if (mp.NaturalDuration.HasTimeSpan)
+                {
+                    var total = mp.NaturalDuration.TimeSpan.TotalMilliseconds;
+                    seekMs = Math.Min(400, Math.Max(0, total * 0.15));
+                }
+                mp.Position = TimeSpan.FromMilliseconds(seekMs);
+                mp.Play();
+                _videoThumbTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                _videoThumbTimer.Tick += (s2, e2) =>
+                {
+                    _videoThumbTimer?.Stop();
+                    _videoThumbTimer = null;
+                    var player = _videoThumbPlayer;
+                    if (player != null)
+                    {
+                        try
+                        {
+                            player.Pause();
+                            var bmp = RenderVideoFrame(player, 640);
+                            if (bmp != null)
+                            {
+                                _videoThumbCache[_videoThumbPath] = bmp;
+                                if (_videoThumbTarget != null)
+                                {
+                                    _videoThumbTarget.Source = bmp;
+                                    _videoThumbTarget.Visibility = Visibility.Visible;
+                                }
+                            }
+                        }
+                        catch (Exception ex) { _log?.Warn("渲染录屏缩略图失败: " + ex.Message); }
+                    }
+                    CloseVideoThumbPlayer();
+                    PumpVideoThumbQueue();
+                };
+                _videoThumbTimer.Start();
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("录屏缩略图定位失败: " + ex.Message);
+                CloseVideoThumbPlayer();
+                PumpVideoThumbQueue();
+            }
+        }
+
+        void VideoThumbPlayer_MediaFailed(object sender, ExceptionEventArgs e)
+        {
+            _log?.Warn("录屏缩略图加载失败: " + e?.ErrorException?.Message);
+            CloseVideoThumbPlayer();
+            PumpVideoThumbQueue();
+        }
+
+        static BitmapSource RenderVideoFrame(MediaPlayer mp, int maxWidth)
+        {
+            int nw = mp.NaturalVideoWidth, nh = mp.NaturalVideoHeight;
+            if (nw <= 0 || nh <= 0) return null;
+            double scale = Math.Min(1.0, (double)maxWidth / nw);
+            int w = Math.Max(2, (int)Math.Round(nw * scale));
+            int h = Math.Max(2, (int)Math.Round(nh * scale));
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, w, h));
+                dc.DrawVideo(mp, new Rect(0, 0, w, h));
+            }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            return rtb;
+        }
+
+        void CloseVideoThumbPlayer()
+        {
+            _videoThumbTimer?.Stop();
+            _videoThumbTimer = null;
+            var mp = _videoThumbPlayer;
+            _videoThumbPlayer = null;
+            _videoThumbTarget = null;
+            _videoThumbPath = null;
+            if (mp == null) return;
+            try { mp.Stop(); } catch { }
+            try { mp.Close(); } catch { }
+            try { mp.MediaOpened -= VideoThumbPlayer_MediaOpened; } catch { }
+            try { mp.MediaFailed -= VideoThumbPlayer_MediaFailed; } catch { }
         }
 
         static BitmapImage LoadBitmap(string path, int decodeWidth)
@@ -436,6 +647,12 @@ namespace CaptureSMX.UI
             try
             {
                 if (!File.Exists(path)) { _store.RemoveEntry(path); return; }
+                if (RecentScreenshotStore.IsVideo(path))
+                {
+                    bool okText = ClipboardService.SetText(path);
+                    _log?.Info("Recent recording click copy path: " + (okText ? "ok" : "failed") + " " + path);
+                    return;
+                }
                 var bmp = LoadBitmap(path, 1600);
                 bool ok = bmp != null && ClipboardService.SetImageAndFile(bmp, path);
                 _log?.Info("Recent screenshot click copy: " + (ok ? "ok" : "failed") + " " + path);
@@ -478,6 +695,13 @@ namespace CaptureSMX.UI
             HideDock();
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            _videoThumbQueue.Clear();
+            CloseVideoThumbPlayer();
+            base.OnClosed(e);
+        }
+
         void PlaceWindow()
         {
             try
@@ -491,7 +715,16 @@ namespace CaptureSMX.UI
                 double w = ActualWidth > 0 ? ActualWidth : Width;
                 double h = ActualHeight > 0 ? ActualHeight : Height;
                 if (double.IsNaN(w) || w <= 0) return;
-                Left = wa.Left / dpiX + (wa.Width / dpiX - w) / 2.0;
+                // 往右展开：左边缘固定在「满 12 项时的居中位置」，新增条目只会把右边缘往右推，
+                // 不会像原来居中那样左右两边一起长（看上去像往左展开）。
+                int count = ThumbsPanel.Children.Count;
+                double perThumb = 68 + 6; // 缩略图 68 + 左右 Margin 3+3
+                double fullWidth = w + Math.Max(0, RecentScreenshotStore.MaxItems - count) * perThumb;
+                double waWidthDip = wa.Width / dpiX;
+                double anchorLeft = wa.Left / dpiX + Math.Max(0, (waWidthDip - fullWidth) / 2.0);
+                if (anchorLeft + w > wa.Left / dpiX + waWidthDip)
+                    anchorLeft = wa.Left / dpiX + waWidthDip - w;
+                Left = anchorLeft;
                 Top = wa.Bottom / dpiY - h - 12;
             }
             catch { }

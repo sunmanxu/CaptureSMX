@@ -46,15 +46,20 @@ namespace CaptureSMX.Recording
             {
                 if (_active != null) return false;
             }
-            if (showCountdown)
+            int countdownSeconds = Math.Max(0, settings.RecordCountdownSeconds);
+            if (showCountdown && countdownSeconds > 0)
             {
-                var cw = new CountdownWindow(monitor, _log);
+                var cw = new CountdownWindow(monitor, _log, countdownSeconds);
                 cw.ShowDialog();
                 if (!cw.Completed)
                 {
                     _log?.Info("Recording cancelled during countdown");
                     return false;
                 }
+            }
+            else if (showCountdown)
+            {
+                _log?.Info("Recording countdown disabled in settings; starting immediately");
             }
             try
             {

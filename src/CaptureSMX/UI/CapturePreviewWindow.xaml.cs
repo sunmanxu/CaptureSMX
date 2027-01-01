@@ -21,12 +21,10 @@ namespace CaptureSMX.UI
         readonly Logger _log;
         readonly string _defaultHint;
         readonly Action<string> _onFileMoved;
-        readonly DispatcherTimer _hideTimer;
         readonly DispatcherTimer _statusTimer;
         DispatcherTimer _thumbTimer;
         MediaPlayer _mediaPlayer;
         bool _pressed;
-        bool _dragging;
         bool _moved;
         Point _dragStart;
         static readonly SolidColorBrush DefaultHintBrush = Frozen(Color.FromRgb(0x87, 0x95, 0xA8));
@@ -66,12 +64,6 @@ namespace CaptureSMX.UI
                 DragHint.Text = "拖拽 · Shift 移动";
             }
 
-            _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-            _hideTimer.Tick += (s, e) =>
-            {
-                _hideTimer.Stop();
-                if (!IsMouseOver && !_dragging) Close();
-            };
             _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.7) };
             _statusTimer.Tick += (s, e) =>
             {
@@ -80,8 +72,7 @@ namespace CaptureSMX.UI
                 HintText.Foreground = DefaultHintBrush;
             };
 
-            Card.MouseEnter += (s, e) => _hideTimer.Stop();
-            Card.MouseLeave += (s, e) => ResetHideTimer();
+            // 预览小窗不再自动消失：一直留在左下角，直到用户点右上角关闭按钮（或开始新的截图/录屏时被替换）。
             Card.PreviewMouseLeftButtonDown += Card_PreviewMouseLeftButtonDown;
             Card.PreviewMouseMove += Card_PreviewMouseMove;
             Card.PreviewMouseLeftButtonUp += Card_PreviewMouseLeftButtonUp;
@@ -93,7 +84,6 @@ namespace CaptureSMX.UI
                 PlacePreview();
                 var anim = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160));
                 BeginAnimation(OpacityProperty, anim);
-                ResetHideTimer();
                 _log?.Info("Preview window shown: " + _path);
             };
         }
@@ -203,13 +193,6 @@ namespace CaptureSMX.UI
             WindowPlacement.PlaceBottomLeft(this, primary.WorkArea, 18, excludeFromCapture: false, _log);
         }
 
-        void ResetHideTimer()
-        {
-            if (_dragging) return;
-            _hideTimer.Stop();
-            _hideTimer.Start();
-        }
-
         void Card_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             if (CloseButton.IsMouseOver) return;
@@ -220,10 +203,8 @@ namespace CaptureSMX.UI
                 return;
             }
             _pressed = true;
-            _dragging = false;
             _dragStart = e.GetPosition(this);
             Card.CaptureMouse();
-            _hideTimer.Stop();
         }
 
         void Card_PreviewMouseMove(object sender, MouseEventArgs e)
@@ -235,7 +216,6 @@ namespace CaptureSMX.UI
             if (dx < SystemParameters.MinimumHorizontalDragDistance && dy < SystemParameters.MinimumVerticalDragDistance) return;
 
             _pressed = false;
-            _dragging = true;
             Card.ReleaseMouseCapture();
             try
             {
@@ -292,11 +272,6 @@ namespace CaptureSMX.UI
                 _log?.Warn("Preview drag failed: " + ex.Message);
                 SetStatus("拖拽失败：" + ex.Message);
             }
-            finally
-            {
-                _dragging = false;
-                ResetHideTimer();
-            }
             e.Handled = true;
         }
 
@@ -311,7 +286,6 @@ namespace CaptureSMX.UI
             _pressed = false;
             Card.ReleaseMouseCapture();
             CopyAgain();
-            ResetHideTimer();
             e.Handled = true;
         }
 
@@ -360,7 +334,6 @@ namespace CaptureSMX.UI
 
         protected override void OnClosed(EventArgs e)
         {
-            _hideTimer.Stop();
             _statusTimer.Stop();
             CloseMediaPlayer();
             base.OnClosed(e);

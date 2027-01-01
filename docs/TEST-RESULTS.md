@@ -454,3 +454,18 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 悬浮编辑窗口 | 在最近截图栏悬停第一张缩略图点击铅笔：打开 `CaptureSMX 截图` 窗口，窗口尺寸 `763×664`（位于 `898,368`），并非全屏；图片 `735×516` 居中显示，图片下方为双行标注工具栏，周围桌面保持可见；日志 `Capture overlay ready: mode=Screenshot virtual=(898,368,763,664) windowDip=763.0x664.0`；证据 `docs/evidence/home-float-edit.png` | 通过 |
 | 悬浮窗口拖动 | 在悬浮编辑窗口左上空白处按住拖动 `(+60,+40)`：窗口位置从 `898,368` 变为 `958,408`，尺寸保持不变 | 通过 |
 | 悬浮窗口保存 | 直接按 `Enter` 保存：日志 `Screenshot composed (edit): image=(735,516) displayScale=1.00 annotations=1` → `Screenshot re-edited ... (735x516, annotations=1)`；保存 PNG 尺寸仍为 `735×516`，原有 1 个可编辑标注完整保留，编辑窗口关闭后最近截图栏恢复显示 | 通过 |
+
+---
+
+## 2.22 最近栏收录录屏、预览小窗常驻、倒计时可配置与最近栏向右展开
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 录屏进入最近截图栏 | 录屏保存后日志 `Recording saved UI: path=...Recording_20270101_224754_827.mp4` → `Recent screenshot added: ...Recording_20270101_224754_827.mp4`，`recent-screenshots.json` 共 12 项且录屏排在首位；右键任务栏图标展开的栏标题为「最近截图 · 录屏」，第 1 项为录屏占位并显示播放角标 | 通过 |
+| 录屏缩略图抽帧 | `MediaPlayer` 抽帧后覆盖到占位之上（Image 必须在占位之后加入 Grid，否则被不透明占位遮住）；展开后第 1 项显示录屏首帧画面 + 左下角播放角标；日志 `Video thumb queued` → `Video thumb MediaOpened, player=True` | 通过 |
+| 录屏悬停放大预览 | 鼠标移到录屏缩略图上，上方弹出放大预览（360×240 画面），底部标注 `Recording_20270101_224754_827.mp4 · 录屏`；缩略图右上角出现「▶ 打开播放」「× 删除到回收站」按钮；证据 `docs/evidence/tmp-hover.png` | 通过 |
+| 悬浮预览小窗常驻 | `CaptureSMX.exe --screenshot-full` 后等待 19 秒截屏检查：左下角预览小窗（缩略图 + `Screenshot_20270101_225342_328.png` + 「单击可再次复制图片」）仍在显示，无自动收起定时器；右上角 `×` 点击后关闭；证据 `docs/evidence/tmp-preview-19s.png` | 通过 |
+| 录屏倒计时默认 1 秒 | 设置默认 `RecordCountdownSeconds=1`：全屏录屏日志 `Countdown started: ... seconds=1` → 约 1 秒后 `Recording UI active`；框选覆盖层内点录屏日志 `Recording countdown started in overlay: seconds=1` → 1 秒后 `Recording countdown completed in overlay` → `Recording UI active: region=(700,500,300,200)` | 通过 |
+| 倒计时可配置（3 秒 / 关闭） | `settings.json` 改 `RecordCountdownSeconds=3` 后全屏录屏日志 `Countdown started: ... seconds=3`（22:54:35.255 开始 → 22:54:38.786 进入录制）；改 `0` 时日志 `Recording countdown disabled in settings; starting immediately`，无倒计时直接录制；测完已改回默认 1 | 通过 |
+| 设置窗口倒计时选项 | `--settings` 打开的窗口「录屏」卡片新增一行「录屏倒计时」，下拉框默认显示「1 秒」，提示「默认 1 秒；关闭后选好区域立即开始录屏」；选项为 关闭 / 1 秒 / 2 秒 / 3 秒；证据 `docs/evidence/tmp-settings.png` | 通过 |
+| 最近栏向右展开（右边缘生长、左边缘固定） | 满 12 项时窗口 rect `L=734 W=1092`（正好是 2560 宽居中位置）；临时把 `recent-screenshots.json` 减到 6 项并重启后 rect `L=737 W=642`，左边缘保持不动、宽度缩小，而不是重新居中到 959；测完已还原 12 项 | 通过 |

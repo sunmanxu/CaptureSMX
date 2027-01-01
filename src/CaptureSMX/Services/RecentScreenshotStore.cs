@@ -40,32 +40,59 @@ namespace CaptureSMX.Services
             Load();
         }
 
-        /// <summary>First-run backfill: show the newest existing screenshots from the screenshot folder.</summary>
+        /// <summary>首次启动（尚无 recent 列表）时，从截图/录屏目录回填最近的记录。</summary>
         public void SeedFromDirectory(string directory)
         {
-            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return;
+            SeedFromDirectories(new[] { directory });
+        }
+
+        public void SeedFromDirectories(IEnumerable<string> directories)
+        {
+            if (directories == null) return;
             try
             {
-                var files = new DirectoryInfo(directory)
-                    .GetFiles("*.png", SearchOption.TopDirectoryOnly)
+                var files = new List<string>();
+                foreach (var dir in directories)
+                {
+                    if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+                    foreach (var f in new DirectoryInfo(dir).GetFiles("*.*", SearchOption.TopDirectoryOnly))
+                    {
+                        if (!IsSupportedFile(f.FullName)) continue;
+                        files.Add(f.FullName);
+                    }
+                }
+                if (files.Count == 0) return;
+                var newest = files
+                    .Select(p => new FileInfo(p))
                     .OrderByDescending(f => f.LastWriteTimeUtc)
                     .Take(MaxItems)
                     .Select(f => f.FullName)
                     .ToList();
-                if (files.Count == 0) return;
                 lock (_lock)
                 {
                     if (_paths.Count > 0) return;
-                    foreach (var f in files)
+                    foreach (var f in newest)
                         if (!_paths.Contains(f)) _paths.Add(f);
                     SaveLocked();
                 }
-                _log?.Info($"Recent screenshot store seeded from folder: {files.Count} item(s)");
+                _log?.Info($"Recent store seeded from folder: {newest.Count} item(s)");
             }
             catch (Exception ex)
             {
                 _log?.Warn("初始化最近截图列表失败: " + ex.Message);
             }
+        }
+
+        public static bool IsVideo(string path) =>
+            !string.IsNullOrEmpty(path) && path.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsSupportedFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            return path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+                || IsVideo(path);
         }
 
         public string StorePath => _storePath;
