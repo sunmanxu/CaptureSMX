@@ -501,3 +501,14 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 去掉左侧大按钮 | `RecentScreenshotsWindow.xaml` 删除 `HeaderButton`（图库图标 + 数量徽标）与 `HeaderDivider`、不再使用的 `HeaderBtn`/`HeaderIcon` 样式和 `IconGallery` 几何、相关 `CountText`/`HeaderDivider` 代码；缩略图直接贴左排列，12 项时窗口 rect `L=966 T=1310 R=1594 B=1388 W=628`（`(2560-628)/2=966`，仍是满一屏居中基准）；证据 `docs/evidence/tmp-dock-idle.png` | 通过 |
 | 小红叉仅鼠标靠近时显示 | 新增 `CloseButton`（`DockCloseBtn` 样式：18×18 深色圆形 + 红色细线 ✕ `#F07178`，悬停变红底白 ✕），贴右上角，`DataTrigger` 绑定 `Window.IsMouseOver=False` 时 `Collapsed`。实测鼠标不在最近栏上时截屏看不到 ✕（`tmp-dock-idle.png`），鼠标移入后右上角出现红色 ✕（`tmp-x-a.png`），1.5 秒后仍在（`tmp-x-b.png`） | 通过 |
 | 点击小红叉收起 | 鼠标移到 ✕ 位置（1583,1322）点击：日志 `Recent screenshot dock hidden`，最近栏收起、无报错 | 通过 |
+
+---
+
+## 2.26 二次编辑后缩略图刷新、悬停只留底部白边、删除源文件与缓存占用统计
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 二次编辑保存后缩略图刷新 | 之前 `LoadBitmap` 用 `BitmapImage.UriSource` 会命中 WPF 按 URI 的旧图缓存；改为 `File.ReadAllBytes` + `MemoryStream` 解码（`BitmapCacheOption.OnLoad`，不再用 `IgnoreImageCache` + Stream 的组合，那样会报 `Value cannot be null (Parameter 'key')`）。实测：全屏截图进最近栏（1 项）→ 悬停点铅笔进入悬浮编辑 → 按 `R` 画一个红色矩形 → `Enter` 保存，日志 `Screenshot composed (edit): image=(2560,1440) displayScale=0.84 annotations=1` → `Screenshot re-edited ...` → `Recent screenshot added ...`；保存后的 PNG 中能看到红色矩形，最近栏缩略图同步显示该红色矩形（`docs/evidence/tmp-after-edit2.png`，对比编辑前 `tmp-hover-off.png`）；修复中途出现的 `加载最近截图缩略图失败: Value cannot be null. (Parameter 'key')` 已消失 | 通过 |
+| 悬停高亮只保留底部白边 | `BuildThumb` 去掉 `hoverBorderBrush`（#57A9FF 四周蓝边），改为在缩略图底部叠一条 2px 白色圆角下划线（Margin 4,0,4,0）；MouseEnter 时 `border.BorderBrush = Transparent` + 白边可见，MouseLeave 恢复默认细描边并隐藏白边。实测悬停截图 `docs/evidence/tmp-hover-on.png`：无蓝边、底部有白线；移开后 `tmp-hover-off.png`：恢复默认细描边、无白线 | 通过 |
+| 垃圾桶是否真的删源文件 | 在最近栏悬停缩略图点垃圾桶：日志 `Recent screenshot removed from list: ...Screenshot_20270101_232354_338.png` → `Recent screenshot deleted: ...`；删除后 `Test-Path` 该 PNG 为 `False`，`recent-screenshots.json` 为 `[]`（`RecentScreenshotStore.DeleteFile` 走 `FileSystem.DeleteFile(..., RecycleOption.SendToRecycleBin)`，进回收站，回收站不可用时才 `File.Delete`）；录屏同样走 `DeleteFile` | 通过 |
+| 托盘菜单缓存占用实时重算 | `TrayService.UpdateUsage` 每次菜单 `Opening` 都调用 `StorageService.DirectorySize` 重新统计两个目录并加日志 `Tray menu usage refreshed: ...`。实测删除后右键任务栏图标：日志 `缓存占用：截图 3.0 MB · 录屏 12.0 MB`，与磁盘实际统计一致（Screenshots 目录 33 个文件 3.01 MB、Recordings 目录 25 个文件 12.02 MB）。剩余占用来自最近栏 12 项之外更早的历史文件；菜单「清空截图与录屏」会清空两个目录并 `RefreshExistence`，之后占用为 `0 B` | 通过 |

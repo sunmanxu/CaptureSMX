@@ -365,8 +365,21 @@ namespace CaptureSMX.UI
             }
             host.Children.Add(actions);
 
+            // 悬停高亮：只在缩略图底部显示一条白边，四周蓝边全部去掉
+            var hoverUnderline = new System.Windows.Shapes.Rectangle
+            {
+                Height = 2,
+                RadiusX = 1,
+                RadiusY = 1,
+                Fill = Brushes.White,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(4, 0, 4, 0),
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed
+            };
+            host.Children.Add(hoverUnderline);
+
             var defaultBorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x42, 0x5C));
-            var hoverBorderBrush = new SolidColorBrush(Color.FromRgb(0x57, 0xA9, 0xFF));
             var border = new Border
             {
                 Width = 68,
@@ -397,13 +410,15 @@ namespace CaptureSMX.UI
             };
             border.MouseEnter += (s, e) =>
             {
-                border.BorderBrush = hoverBorderBrush;
+                border.BorderBrush = Brushes.Transparent;
+                hoverUnderline.Visibility = Visibility.Visible;
                 actions.Visibility = Visibility.Visible;
                 ShowHoverPreview(border, path);
             };
             border.MouseLeave += (s, e) =>
             {
                 border.BorderBrush = defaultBorderBrush;
+                hoverUnderline.Visibility = Visibility.Collapsed;
                 actions.Visibility = Visibility.Collapsed;
                 if (!_dragging) HoverPopup.IsOpen = false;
             };
@@ -827,14 +842,18 @@ namespace CaptureSMX.UI
             try { mp.MediaFailed -= VideoThumbPlayer_MediaFailed; } catch { }
         }
 
+        // 从字节流解码（不用 UriSource），并忽略 WPF 按 URI 的图片缓存：
+        // 截图被二次编辑重新保存成同名文件后，缩略图 / 悬停预览也能拿到新画面。
         static BitmapImage LoadBitmap(string path, int decodeWidth)
         {
+            var bytes = File.ReadAllBytes(path);
+            using var ms = new MemoryStream(bytes);
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
-            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.StreamSource = ms;
             bmp.EndInit();
             bmp.Freeze();
             return bmp;

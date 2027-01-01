@@ -415,6 +415,7 @@ namespace CaptureSMX.Services
                 long ss = StorageService.DirectorySize(_getScreenshotDir?.Invoke() ?? "");
                 long vd = StorageService.DirectorySize(_getVideoDir?.Invoke() ?? "");
                 _usageItem.Text = $"缓存占用：截图 {StorageService.FormatBytes(ss)} · 录屏 {StorageService.FormatBytes(vd)}";
+                _log?.Info("Tray menu usage refreshed: " + _usageItem.Text);
             }
             catch (Exception ex)
             {
