@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -24,6 +25,8 @@ namespace CaptureSMX.UI
         const double MaxZoom = 4.0;
 
         BitmapSource _image;
+        BitmapSource _baseImage;
+        List<AnnotationSnapshot> _annotations;
         readonly System.Drawing.Rectangle _initialRegion;
         readonly double _dpi;
         double _baseContentW;
@@ -49,6 +52,8 @@ namespace CaptureSMX.UI
         static SolidColorBrush AccentBrush = Frozen(Color.FromRgb(0x57, 0xA9, 0xFF));
 
         public BitmapSource CurrentImage => _image;
+        public BitmapSource CurrentBaseImage => _baseImage ?? _image;
+        public List<AnnotationSnapshot> CurrentAnnotations => _annotations != null ? new List<AnnotationSnapshot>(_annotations) : new List<AnnotationSnapshot>();
         public event Action<PinnedImageWindow> EditRequested;
 
         public void HideForEdit()
@@ -56,25 +61,28 @@ namespace CaptureSMX.UI
             try { Hide(); } catch { }
         }
 
-        public void RestoreAfterEdit(BitmapSource editedImage)
+        public void RestoreAfterEdit(BitmapSource editedImage, BitmapSource editedBaseImage = null, List<AnnotationSnapshot> editedAnnotations = null)
         {
-            if (editedImage != null) UpdateImage(editedImage);
+            if (editedImage != null)
+                UpdateContent(editedImage, editedBaseImage ?? _baseImage ?? editedImage, editedAnnotations ?? _annotations ?? new List<AnnotationSnapshot>());
             Show();
             Topmost = true;
             Dispatcher.BeginInvoke(new Action(() => { try { Activate(); Focus(); } catch { } }), DispatcherPriority.ApplicationIdle);
         }
 
-        public void UpdateImage(BitmapSource image)
+        public void UpdateContent(BitmapSource image, BitmapSource baseImage, List<AnnotationSnapshot> annotations)
         {
             if (image == null) return;
             double zoom = _baseContentW > 0 ? _contentW / _baseContentW : 1.0;
             _image = image;
+            _baseImage = baseImage ?? image;
+            _annotations = annotations != null ? new List<AnnotationSnapshot>(annotations) : new List<AnnotationSnapshot>();
             PinImage.Source = image;
             _baseContentW = image.PixelWidth / _dpi;
             _baseContentH = image.PixelHeight / _dpi;
             SetContentSize(_baseContentW * zoom, _baseContentH * zoom);
             UpdateContentClip();
-            _log?.Info($"Pin image updated: {image.PixelWidth}x{image.PixelHeight}");
+            _log?.Info($"Pin image updated: {image.PixelWidth}x{image.PixelHeight} annotations={_annotations.Count}");
         }
 
         static SolidColorBrush Frozen(Color c)
@@ -84,10 +92,12 @@ namespace CaptureSMX.UI
             return b;
         }
 
-        public PinnedImageWindow(BitmapSource image, System.Drawing.Rectangle region, double dpiScale, string defaultDir, Logger log)
+        public PinnedImageWindow(BitmapSource image, BitmapSource baseImage, List<AnnotationSnapshot> annotations, System.Drawing.Rectangle region, double dpiScale, string defaultDir, Logger log)
         {
             InitializeComponent();
             _image = image ?? throw new ArgumentNullException(nameof(image));
+            _baseImage = baseImage ?? image;
+            _annotations = annotations != null ? new List<AnnotationSnapshot>(annotations) : new List<AnnotationSnapshot>();
             _initialRegion = region;
             _dpi = dpiScale > 0.1 ? dpiScale : 1.0;
             _baseContentW = image.PixelWidth / _dpi;

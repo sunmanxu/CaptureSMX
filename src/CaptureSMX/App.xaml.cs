@@ -27,6 +27,7 @@ namespace CaptureSMX
         CapturePreviewWindow _previewWindow;
         RecentScreenshotStore _recentStore;
         RecentScreenshotsWindow _recentWindow;
+        ScreenshotEditStore _editStore;
         readonly List<PinnedImageWindow> _pinWindows = new();
         bool _captureUiBusy;
         bool _exiting;
@@ -64,6 +65,7 @@ namespace CaptureSMX
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string configDir = Path.Combine(local, "CaptureSMX");
             _log = new Logger(Path.Combine(configDir, "logs"));
+            _editStore = new ScreenshotEditStore(configDir, _log);
             try
             {
                 _settings = new SettingsService(configDir, _log);
@@ -220,7 +222,7 @@ namespace CaptureSMX
                 }
                 else if (overlay.Action == CaptureAction.Pin && overlay.ResultImage != null)
                 {
-                    ShowPinnedImage(overlay.ResultImage, overlay.SelectedRegion, overlay.PixelScale);
+                    ShowPinnedImage(overlay.ResultImage, overlay.ResultBaseImage ?? overlay.ResultImage, overlay.ResultAnnotations, overlay.SelectedRegion, overlay.PixelScale);
                 }
                 else if (overlay.Action == CaptureAction.Record && overlay.SelectedMonitor != null)
                 {
@@ -263,12 +265,12 @@ namespace CaptureSMX
             ShowScreenshotPreview(path, overlay.ResultImage, clip);
         }
 
-        void ShowPinnedImage(BitmapSource image, Rectangle region, double dpiScale)
+        void ShowPinnedImage(BitmapSource image, BitmapSource baseImage, List<AnnotationSnapshot> annotations, Rectangle region, double dpiScale)
         {
             if (image == null) return;
             try
             {
-                var pin = new PinnedImageWindow(image, region, dpiScale, _settings?.Current.ScreenshotDir, _log);
+                var pin = new PinnedImageWindow(image, baseImage ?? image, annotations, region, dpiScale, _settings?.Current.ScreenshotDir, _log);
                 _pinWindows.Add(pin);
                 pin.Closed += (s, e) => _pinWindows.Remove(pin);
                 pin.EditRequested += p => Dispatcher.BeginInvoke(new Action(() => _ = EditPinnedImageAsync(p)));
@@ -516,26 +518,41 @@ namespace CaptureSMX
                 return;
             }
             BitmapSource source;
-            try { source = LoadBitmapSource(path); }
-            catch (Exception ex)
+            List<AnnotationSnapshot> existingAnnotations = new();
+            if (_editStore != null && _editStore.TryLoad(path, out var sidecarBase, out var sidecarAnnotations))
             {
-                _log?.Warn("读取待编辑截图失败: " + ex.Message);
-                _tray?.ShowTip("读取截图失败：" + ShortMessage(ex.Message), System.Windows.Forms.ToolTipIcon.Error);
-                return;
+                source = sidecarBase;
+                existingAnnotations = sidecarAnnotations;
+            }
+            else
+            {
+                try { source = LoadBitmapSource(path); }
+                catch (Exception ex)
+                {
+                    _log?.Warn("读取待编辑截图失败: " + ex.Message);
+                    _tray?.ShowTip("读取截图失败：" + ShortMessage(ex.Message), System.Windows.Forms.ToolTipIcon.Error);
+                    return;
+                }
             }
             _captureUiBusy = true;
             _recentWindow?.SuspendForCapture();
             try
             {
                 ClosePreviewWindow();
-                var overlay = new CaptureOverlayWindow(source, path, _log, _settings.Current.NumberLabelEnabled);
+                var overlay = new CaptureOverlayWindow(source, path, _log, _settings.Current.NumberLabelEnabled, existingAnnotations);
                 overlay.ShowDialog();
                 if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
                 {
                     WritePngFile(overlay.ResultImage, path);
                     try { ClipboardService.SetImageAndFile(overlay.ResultImage, path); } catch { }
-                    _log.Info($"Screenshot re-edited: {path} ({overlay.ResultImage.PixelWidth}x{overlay.ResultImage.PixelHeight})");
+                    _editStore?.Save(path, overlay.ResultBaseImage ?? source, overlay.ResultAnnotations);
+                    _log.Info($"Screenshot re-edited: {path} ({overlay.ResultImage.PixelWidth}x{overlay.ResultImage.PixelHeight}, annotations={overlay.ResultAnnotations.Count})");
                     _recentStore?.Add(path);
+                }
+                else if (overlay.Action == CaptureAction.Pin && overlay.ResultImage != null)
+                {
+                    ShowPinnedImage(overlay.ResultImage, overlay.ResultBaseImage ?? source, overlay.ResultAnnotations, overlay.SelectedRegion, overlay.PixelScale);
+                    _log.Info($"Screenshot pinned from editor: {path} annotations={overlay.ResultAnnotations.Count}");
                 }
                 else
                 {
@@ -562,21 +579,31 @@ namespace CaptureSMX
                 _tray?.ShowTip(_recording.IsRecording ? "正在录屏中，暂时不能编辑贴图。" : "请先完成当前截图/选择。");
                 return;
             }
-            BitmapSource source = pin.CurrentImage;
+            BitmapSource source = pin.CurrentBaseImage ?? pin.CurrentImage;
+            var existingAnnotations = pin.CurrentAnnotations;
             _captureUiBusy = true;
             _recentWindow?.SuspendForCapture();
             var others = _pinWindows.Where(p => !ReferenceEquals(p, pin)).ToList();
             foreach (var p in others) { try { p.Topmost = false; } catch { } }
             pin.HideForEdit();
             BitmapSource edited = null;
+            BitmapSource editedBase = null;
+            List<AnnotationSnapshot> editedAnnotations = null;
             try
             {
-                var overlay = new CaptureOverlayWindow(source, "", _log, _settings.Current.NumberLabelEnabled);
+                var overlay = new CaptureOverlayWindow(source, "", _log, _settings.Current.NumberLabelEnabled, existingAnnotations);
                 overlay.ShowDialog();
                 if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
                 {
                     edited = overlay.ResultImage;
-                    _log.Info($"Pinned image re-edited: {edited.PixelWidth}x{edited.PixelHeight}");
+                    editedBase = overlay.ResultBaseImage ?? source;
+                    editedAnnotations = overlay.ResultAnnotations;
+                    _log.Info($"Pinned image re-edited: {edited.PixelWidth}x{edited.PixelHeight} annotations={editedAnnotations.Count}");
+                }
+                else if (overlay.Action == CaptureAction.Pin && overlay.ResultImage != null)
+                {
+                    ShowPinnedImage(overlay.ResultImage, overlay.ResultBaseImage ?? source, overlay.ResultAnnotations, overlay.SelectedRegion, overlay.PixelScale);
+                    _log.Info($"Pinned image duplicated as new pin: annotations={overlay.ResultAnnotations.Count}");
                 }
                 else
                 {
@@ -590,7 +617,7 @@ namespace CaptureSMX
             }
             finally
             {
-                pin.RestoreAfterEdit(edited);
+                pin.RestoreAfterEdit(edited, editedBase, editedAnnotations);
                 foreach (var p in others) { try { p.Topmost = true; } catch { } }
                 _captureUiBusy = false;
                 _recentWindow?.ResumeAfterCapture();

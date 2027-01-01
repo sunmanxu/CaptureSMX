@@ -20,7 +20,6 @@ namespace CaptureSMX.UI
     public enum CaptureAction { None, Screenshot, Record, Pin }
 
     enum ToolKind { Select, Rect, Ellipse, Line, Arrow, Pen, Highlight, Text, Number, Mosaic }
-    enum AnnotationKind { Rect, Ellipse, Line, Arrow, Pen, Highlighter, Text, Number, Mosaic }
     enum DragKind { None, Create, Move, Resize, Draw, EditAnnotation }
 
     sealed class Annotation
@@ -100,6 +99,8 @@ namespace CaptureSMX.UI
         public bool Confirmed => Action != CaptureAction.None;
         public double PixelScale => LiveDpiScale;
         public BitmapSource ResultImage { get; private set; }
+        public BitmapSource ResultBaseImage { get; private set; }
+        public List<AnnotationSnapshot> ResultAnnotations { get; private set; } = new();
         public Rectangle SelectedRegion { get; private set; }
         public MonitorInfo SelectedMonitor { get; private set; }
         public bool IsEditMode => _editMode;
@@ -143,7 +144,7 @@ namespace CaptureSMX.UI
         /// dark overlay; the whole image is a fixed selection so every annotation tool works and
         /// Enter/Save returns the composed result cropped back to the image bounds.
         /// </summary>
-        public CaptureOverlayWindow(BitmapSource source, string editPath, Logger log, bool numberLabelEnabled = true)
+        public CaptureOverlayWindow(BitmapSource source, string editPath, Logger log, bool numberLabelEnabled = true, IEnumerable<AnnotationSnapshot> initialAnnotations = null)
         {
             InitializeComponent();
             EditSource = source ?? throw new ArgumentNullException(nameof(source));
@@ -169,13 +170,68 @@ namespace CaptureSMX.UI
             _selection = new Rect(imageRect.X - _vx, imageRect.Y - _vy, imageRect.Width, imageRect.Height);
             _tool = ToolKind.Select;
             SelectTool.IsChecked = true;
+            ImportAnnotations(initialAnnotations, _selection.X, _selection.Y);
             RecordButton.Visibility = Visibility.Collapsed;
-            PinButton.Visibility = Visibility.Collapsed;
             CancelButton.Content = "取消";
             ScreenshotButton.Content = "保存";
             ScreenshotButton.ToolTip = "保存编辑结果（Enter）";
             UpdateUndoButtons();
             _ready = true;
+        }
+
+        void ImportAnnotations(IEnumerable<AnnotationSnapshot> snapshots, double offsetX, double offsetY)
+        {
+            if (snapshots == null) return;
+            foreach (var s in snapshots)
+            {
+                if (s == null) continue;
+                var a = new Annotation
+                {
+                    Kind = s.Kind,
+                    Start = new Point(s.StartX + offsetX, s.StartY + offsetY),
+                    End = new Point(s.EndX + offsetX, s.EndY + offsetY),
+                    Text = s.Text ?? "",
+                    Label = s.Label ?? "",
+                    ColorHex = string.IsNullOrWhiteSpace(s.ColorHex) ? "#FF5A5A" : s.ColorHex,
+                    Thickness = s.Thickness > 0 ? s.Thickness : 3,
+                    FontSize = s.FontSize > 0 ? s.FontSize : 24
+                };
+                if (s.Points != null)
+                    foreach (var pt in s.Points)
+                        a.Points.Add(new Point(pt.X + offsetX, pt.Y + offsetY));
+                if ((a.Kind == AnnotationKind.Pen || a.Kind == AnnotationKind.Highlighter || a.Kind == AnnotationKind.Mosaic) && a.Points.Count == 0)
+                {
+                    a.Points.Add(a.Start);
+                    a.Points.Add(a.End);
+                }
+                _annotations.Add(a);
+            }
+        }
+
+        List<AnnotationSnapshot> ExportAnnotations()
+        {
+            var list = new List<AnnotationSnapshot>();
+            double ox = _selection.X, oy = _selection.Y;
+            foreach (var a in _annotations)
+            {
+                var s = new AnnotationSnapshot
+                {
+                    Kind = a.Kind,
+                    StartX = a.Start.X - ox,
+                    StartY = a.Start.Y - oy,
+                    EndX = a.End.X - ox,
+                    EndY = a.End.Y - oy,
+                    Text = a.Text ?? "",
+                    Label = a.Label ?? "",
+                    ColorHex = a.ColorHex,
+                    Thickness = a.Thickness,
+                    FontSize = a.FontSize
+                };
+                foreach (var pt in a.Points)
+                    s.Points.Add(new AnnotationPoint { X = pt.X - ox, Y = pt.Y - oy });
+                list.Add(s);
+            }
+            return list;
         }
 
         static CapturedBitmap BuildEditFrame(BitmapSource source, out Rectangle imageRect)
@@ -1643,6 +1699,8 @@ namespace CaptureSMX.UI
             try
             {
                 ResultImage = ComposeSelection();
+                ResultBaseImage = ComposeSelectionBase();
+                ResultAnnotations = ExportAnnotations();
                 SelectedRegion = SelectionToGlobal();
                 Action = CaptureAction.Screenshot;
                 DialogResult = true;
@@ -1663,6 +1721,8 @@ namespace CaptureSMX.UI
             try
             {
                 ResultImage = ComposeSelection();
+                ResultBaseImage = ComposeSelectionBase();
+                ResultAnnotations = ExportAnnotations();
                 SelectedRegion = SelectionToGlobal();
                 Action = CaptureAction.Pin;
                 DialogResult = true;
@@ -1837,7 +1897,7 @@ namespace CaptureSMX.UI
             if (_editMode)
             {
                 RecordButton.Visibility = Visibility.Collapsed;
-                PinButton.Visibility = Visibility.Collapsed;
+                PinButton.Visibility = Visibility.Visible;
                 CancelButton.Content = "取消";
                 ScreenshotButton.Content = "保存";
                 ScreenshotButton.Style = primary;
@@ -2279,6 +2339,18 @@ namespace CaptureSMX.UI
             if (ly < 4) ly = Math.Min(_vh - lh - 4, _selection.Top + 8 * scale);
             dc.DrawRoundedRectangle(_labelBgBrush, null, new Rect(lx, ly, lw, lh), 5 * scale, 5 * scale);
             dc.DrawText(ft, new Point(lx + padX, ly + padY));
+        }
+
+        BitmapSource ComposeSelectionBase()
+        {
+            int x = (int)Math.Round(_selection.X), y = (int)Math.Round(_selection.Y);
+            int r = (int)Math.Round(_selection.Right), b = (int)Math.Round(_selection.Bottom);
+            x = Math.Clamp(x, 0, _vw - 1); y = Math.Clamp(y, 0, _vh - 1);
+            r = Math.Clamp(r, x + 1, _vw); b = Math.Clamp(b, y + 1, _vh);
+            int w = r - x, h = b - y;
+            var cropped = new CroppedBitmap(_frame.Image, new Int32Rect(x, y, w, h));
+            cropped.Freeze();
+            return cropped;
         }
 
         BitmapSource ComposeSelection()
