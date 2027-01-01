@@ -245,9 +245,13 @@ namespace CaptureSMX
             try
             {
                 ClosePreviewWindow();
+                _log?.Info("Capture overlay begin: capturing virtual screen");
                 var frame = _screenshots.CaptureVirtualScreen();
+                _log?.Info($"Capture overlay frame ready: {frame.Bounds.Width}x{frame.Bounds.Height}");
                 var overlay = new CaptureOverlayWindow(frame, initialMode, _log, _settings.Current.NumberLabelEnabled);
+                _log?.Info("Capture overlay window constructed, showing dialog");
                 overlay.ShowDialog();
+                _log?.Info($"Capture overlay closed: action={overlay.Action}");
                 if (overlay.Action == CaptureAction.Screenshot && overlay.ResultImage != null)
                 {
                     SaveOverlayScreenshot(overlay);

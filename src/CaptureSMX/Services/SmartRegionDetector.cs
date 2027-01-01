@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Windows.Automation;
 
 namespace CaptureSMX.Services
@@ -17,8 +18,9 @@ namespace CaptureSMX.Services
 
     /// <summary>
     /// Detects the window or UI control under the cursor for the screenshot overlay's
-    /// click-to-select hover preview. The overlay is temporarily made hit-test transparent
-    /// while UIAutomation queries the element beneath it.
+    /// click-to-select hover preview. All cross-process UIAutomation work is cooperative
+    /// cancellable and is meant to run on a background thread so a slow target window
+    /// can never freeze the capture UI.
     /// </summary>
     public static class SmartRegionDetector
     {
@@ -29,22 +31,28 @@ namespace CaptureSMX.Services
         };
 
         public static SmartRegionHit Detect(IntPtr overlayHwnd, Point screenPoint, Rectangle virtualBounds)
+            => Detect(overlayHwnd, screenPoint, virtualBounds, CancellationToken.None);
+
+        public static SmartRegionHit Detect(IntPtr overlayHwnd, Point screenPoint, Rectangle virtualBounds, CancellationToken ct)
         {
             try
             {
                 var candidates = new List<IntPtr>();
                 NativeMethods.EnumWindows((h, l) =>
                 {
+                    if (ct.IsCancellationRequested) return false;
                     if (h == overlayHwnd) return true;
                     if (!NativeMethods.IsWindowVisible(h)) return true;
                     if (NativeMethods.IsIconic(h)) return true;
                     candidates.Add(h);
                     return true;
                 }, IntPtr.Zero);
+                if (ct.IsCancellationRequested) return null;
 
                 uint ownPid = (uint)Environment.ProcessId;
                 foreach (var h in candidates)
                 {
+                    if (ct.IsCancellationRequested) return null;
                     NativeMethods.GetWindowThreadProcessId(h, out uint pid);
                     if (pid == ownPid) continue;
                     try
@@ -65,7 +73,7 @@ namespace CaptureSMX.Services
                     if (wr.Width < 24 || wr.Height < 24) continue;
 
                     // Try a specific control / button first, constrained to the window under the cursor.
-                    var control = TryDetectControl(overlayHwnd, screenPoint, wr, pid, virtualBounds, h);
+                    var control = TryDetectControl(screenPoint, wr, virtualBounds, h, ct);
                     if (control != null) return control;
 
                     string title = GetWindowTitle(h);
@@ -85,6 +93,7 @@ namespace CaptureSMX.Services
             // Desktop / nothing selectable: fall back to the monitor under the cursor.
             try
             {
+                if (ct.IsCancellationRequested) return null;
                 var mon = MonitorService.FromPoint(screenPoint);
                 if (mon != null)
                 {
@@ -101,7 +110,7 @@ namespace CaptureSMX.Services
             return null;
         }
 
-        static SmartRegionHit TryDetectControl(IntPtr overlayHwnd, Point screenPoint, Rectangle windowRect, uint targetPid, Rectangle virtualBounds, IntPtr windowHwnd)
+        static SmartRegionHit TryDetectControl(Point screenPoint, Rectangle windowRect, Rectangle virtualBounds, IntPtr windowHwnd, CancellationToken ct)
         {
             try
             {
@@ -114,52 +123,55 @@ namespace CaptureSMX.Services
                 double bestArea = double.MaxValue;
                 ControlType bestType = null;
                 string bestName = "";
+                int visited = 0;
+                const int MaxVisited = 1600;
+
                 var stack = new Stack<(AutomationElement El, int Depth)>();
                 stack.Push((winEl, 0));
-                while (stack.Count > 0)
+                while (stack.Count > 0 && visited < MaxVisited)
                 {
+                    if (ct.IsCancellationRequested) return null;
                     var (parent, depth) = stack.Pop();
-                    if (parent == null || depth > 14) continue;
+                    if (parent == null || depth > 12) continue;
+
                     AutomationElement child = null;
                     try { child = TreeWalker.ControlViewWalker.GetFirstChild(parent); } catch { child = null; }
                     int guard = 0;
-                    while (child != null && guard++ < 200)
+                    while (child != null && guard++ < 160 && visited < MaxVisited)
                     {
+                        if (ct.IsCancellationRequested) return null;
+                        visited++;
                         try
                         {
-                            int cpid = child.Current.ProcessId;
-                            if (cpid != Environment.ProcessId)
+                            var cur = child.Current;
+                            var ur = cur.BoundingRectangle;
+                            if (!ur.IsEmpty && !double.IsInfinity(ur.Width) && !double.IsInfinity(ur.Height) &&
+                                !double.IsNaN(ur.Width) && !double.IsNaN(ur.Height) && ur.Width >= 2 && ur.Height >= 2 &&
+                                screenPoint.X >= ur.X - 1 && screenPoint.X <= ur.Right + 1 &&
+                                screenPoint.Y >= ur.Y - 1 && screenPoint.Y <= ur.Bottom + 1)
                             {
-                                var ur = child.Current.BoundingRectangle;
-                                if (!ur.IsEmpty && !double.IsInfinity(ur.Width) && !double.IsInfinity(ur.Height) &&
-                                    !double.IsNaN(ur.Width) && !double.IsNaN(ur.Height) && ur.Width >= 2 && ur.Height >= 2 &&
-                                    screenPoint.X >= ur.X - 1 && screenPoint.X <= ur.Right + 1 &&
-                                    screenPoint.Y >= ur.Y - 1 && screenPoint.Y <= ur.Bottom + 1)
+                                var ctType = cur.ControlType;
+                                string name = (cur.Name ?? "").Trim();
+                                var raw = new Rectangle((int)Math.Round(ur.X), (int)Math.Round(ur.Y), (int)Math.Round(ur.Width), (int)Math.Round(ur.Height));
+                                Rectangle er = Rectangle.Intersect(raw, windowRect);
+                                if (er.Width >= 12 && er.Height >= 10)
                                 {
-                                    var ct = child.Current.ControlType;
-                                    string name = (child.Current.Name ?? "").Trim();
-                                    var raw = new Rectangle((int)Math.Round(ur.X), (int)Math.Round(ur.Y), (int)Math.Round(ur.Width), (int)Math.Round(ur.Height));
-                                    Rectangle er = Rectangle.Intersect(raw, windowRect);
-                                    if (er.Width >= 12 && er.Height >= 10)
+                                    double area = (double)er.Width * er.Height;
+                                    double ratio = area / Math.Max(1.0, (double)windowRect.Width * windowRect.Height);
+                                    if (IsInteractive(ctType) && ratio < 0.98)
                                     {
-                                        double area = (double)er.Width * er.Height;
-                                        double ratio = area / Math.Max(1.0, (double)windowRect.Width * windowRect.Height);
-                                        if (IsInteractive(ct) && ratio < 0.98)
+                                        if (area < bestArea)
                                         {
-                                            if (area < bestArea)
-                                            {
-                                                bestEl = child;
-                                                bestRect = er;
-                                                bestArea = area;
-                                                bestType = ct;
-                                                bestName = name;
-                                            }
-                                            // Keep the interactive element itself; no need to descend into its text children.
+                                            bestEl = child;
+                                            bestRect = er;
+                                            bestArea = area;
+                                            bestType = ctType;
+                                            bestName = name;
                                         }
-                                        else
-                                        {
-                                            stack.Push((child, depth + 1));
-                                        }
+                                    }
+                                    else
+                                    {
+                                        stack.Push((child, depth + 1));
                                     }
                                 }
                             }
@@ -178,11 +190,6 @@ namespace CaptureSMX.Services
             }
             catch { }
             return null;
-        }
-
-        static AutomationElement Parent(AutomationElement el)
-        {
-            try { return TreeWalker.ControlViewWalker.GetParent(el); } catch { return null; }
         }
 
         static SmartRegionHit MakeHit(Rectangle er, Rectangle virtualBounds, IntPtr hwnd, string kind, string name)

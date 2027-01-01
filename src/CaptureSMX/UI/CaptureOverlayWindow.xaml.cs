@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -87,6 +89,9 @@ namespace CaptureSMX.UI
         string _hoverLabel = "";
         DateTime _lastSmartHoverUtc = DateTime.MinValue;
         Point _lastSmartHoverPoint = new Point(-9999, -9999);
+        CancellationTokenSource _hoverCts;
+        int _hoverGen;
+        bool _hoverBroken;
         bool _pendingHoverSelect;
         Rect _pendingHoverRect = Rect.Empty;
         IntPtr _hwnd, _imeDefault;
@@ -318,7 +323,7 @@ namespace CaptureSMX.UI
                 _log?.Info($"Capture overlay ready: mode={_mode} virtual=({_vx},{_vy},{_vw},{_vh}) windowDip={ActualWidth:F1}x{ActualHeight:F1} dpiScale={GetDpiScale():F2}");
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (!_editMode) UpdateSmartHover(GetCursorLocal(), true);
+                    if (!_editMode) ScheduleSmartHover(GetCursorLocal(), true);
                 }), DispatcherPriority.Background);
             }), DispatcherPriority.Loaded);
         }
@@ -1013,7 +1018,7 @@ namespace CaptureSMX.UI
             Point p = GetCursorLocal();
             if (_drag == DragKind.None)
             {
-                if (!_hasSelection && !_editMode) UpdateSmartHover(p);
+                if (!_hasSelection && !_editMode) ScheduleSmartHover(p);
                 UpdateHoverCursor(p);
                 return;
             }
@@ -1161,7 +1166,7 @@ namespace CaptureSMX.UI
                     Hint.Visibility = Visibility.Visible;
                     Toolbar.Visibility = Visibility.Collapsed;
                     Cursor = Cursors.Cross;
-                    UpdateSmartHover(GetCursorLocal(), true);
+                    ScheduleSmartHover(GetCursorLocal(), true);
                 }
                 Surface.Redraw();
                 return;
@@ -1250,29 +1255,66 @@ namespace CaptureSMX.UI
             };
         }
 
-        void UpdateSmartHover(Point p, bool force = false)
+        /// <summary>
+        /// Smart hover detection runs off the UI thread. UIAutomation can block for a long
+        /// time on unresponsive target windows, so we never call it synchronously here; results
+        /// are posted back only if the pointer has not moved since the request was issued.
+        /// </summary>
+        void ScheduleSmartHover(Point p, bool force = false)
         {
-            if (_editMode || _hasSelection || _drag != DragKind.None || _hwnd == IntPtr.Zero) return;
+            if (_editMode || _hasSelection || _drag != DragKind.None || _hwnd == IntPtr.Zero || _hoverBroken) return;
             var now = DateTime.UtcNow;
             if (!force)
             {
                 if ((p - _lastSmartHoverPoint).Length < 3) return;
-                if ((now - _lastSmartHoverUtc).TotalMilliseconds < 90) return;
+                if ((now - _lastSmartHoverUtc).TotalMilliseconds < 80) return;
             }
             _lastSmartHoverPoint = p;
             _lastSmartHoverUtc = now;
+
+            _hoverGen++;
+            int gen = _hoverGen;
+            try { _hoverCts?.Cancel(); _hoverCts?.Dispose(); } catch { }
+            _hoverCts = new CancellationTokenSource();
+            var ct = _hoverCts.Token;
+            var screen = new System.Drawing.Point(_vx + (int)Math.Round(p.X), _vy + (int)Math.Round(p.Y));
+            var bounds = new Rectangle(_vx, _vy, _vw, _vh);
+            var hwnd = _hwnd;
+            var log = _log;
+
+            Task.Run(() =>
+            {
+                SmartRegionHit hit = null;
+                try
+                {
+                    hit = SmartRegionDetector.Detect(hwnd, screen, bounds, ct);
+                }
+                catch (OperationCanceledException) { return; }
+                catch (Exception ex)
+                {
+                    log?.Warn("智能悬停识别失败: " + ex.Message);
+                    return;
+                }
+                if (ct.IsCancellationRequested) return;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (_hoverBroken || _hoverGen != gen || ct.IsCancellationRequested) return;
+                    ApplySmartHover(hit);
+                }), DispatcherPriority.Background);
+            }, ct);
+        }
+
+        void ApplySmartHover(SmartRegionHit hit)
+        {
             try
             {
-                var screen = new System.Drawing.Point(_vx + (int)Math.Round(p.X), _vy + (int)Math.Round(p.Y));
-                var bounds = new Rectangle(_vx, _vy, _vw, _vh);
-                var hit = SmartRegionDetector.Detect(_hwnd, screen, bounds);
                 Rect nr = Rect.Empty;
                 string lbl = "";
-                if (hit != null && hit.LocalBounds.Width >= 8 && hit.LocalBounds.Height >= 8)
+                if (hit != null && hit.Kind != "屏幕" && hit.LocalBounds.Width >= 8 && hit.LocalBounds.Height >= 8)
                 {
                     nr = new Rect(hit.LocalBounds.X, hit.LocalBounds.Y, hit.LocalBounds.Width, hit.LocalBounds.Height);
                     nr.Intersect(new Rect(0, 0, _vw, _vh));
-                    lbl = hit.Label ?? "";
+                    if (nr.Width >= 8 && nr.Height >= 8) lbl = hit.Label ?? "";
                 }
                 if (nr != _hoverRect || lbl != _hoverLabel)
                 {
@@ -1285,7 +1327,10 @@ namespace CaptureSMX.UI
             }
             catch (Exception ex)
             {
-                _log?.Warn("智能悬停识别失败: " + ex.Message);
+                _log?.Warn("应用智能悬停结果失败: " + ex.Message);
+                _hoverBroken = true;
+                _hoverRect = Rect.Empty;
+                _hoverLabel = "";
             }
         }
 
@@ -2560,6 +2605,8 @@ namespace CaptureSMX.UI
         {
             _countdownTimer?.Stop();
             try { Mouse.Capture(null); } catch { }
+            try { _hoverCts?.Cancel(); _hoverCts?.Dispose(); } catch { }
+            _hoverCts = null;
             base.OnClosed(e);
         }
     }
