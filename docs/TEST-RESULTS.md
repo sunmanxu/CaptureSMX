@@ -552,3 +552,13 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | --- | --- | --- |
 | 最近行「暂存」= 移动并移出最近行 | `App.StageExistingFile` 由 `File.Copy` 改为 `File.Move` 到 `Pictures\CaptureSMX\Staged\`（跨卷失败时回退复制+回收站删除），随后 `_editStore.Move(old, new)` 迁移标注 sidecar、`_recentStore.RemoveEntry(src)`、`_stagedStore.Add(dest)`。实测右键最近行 `Screenshot_20270102_013732_398.png` →「暂存」：日志 `Recent thumb stage requested` → `Recent screenshot removed from list: ...Screenshots\Screenshot_20270102_013732_398.png` → `Staged item added: ...Staged\Screenshot_20270102_013732_398_20270102_023909_149.png` → `Staged item moved: ... -> ...`；`Test-Path` 原截图路径 `False`、Staged 目录下 `True`；`recent-screenshots.json` 4→3 项、`staged-items.json` 1→2 项（新的在最前） | 通过 |
 | 二次编辑暂存项不再跑回最近行 | 之前 `EditScreenshotFile` 保存后调用 `_recentStore.Add(path)`，导致 02:36 用户二次编辑暂存图后该图又被塞进最近行首位（日志 `Screenshot re-edited ...Staged_...png` → `Recent screenshot added ...Staged_...png`）。改为 `RecentScreenshotStore.Touch(path)`：只在所在行触发缩略图刷新、不新增不改顺序；`EditScreenshotFile` 保存后对 `_recentStore`、`_stagedStore` 各调用一次 `Touch`。启动时额外迁移：把 `recent-screenshots.json` 里位于 Staged 目录的条目清掉（实测重启后 recent 列表只剩 3 个 Screenshots 文件） | 通过 |
+
+---
+
+## 2.31 4K 200% 缩放下托盘右键菜单错位 / 文字截断修复
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 复现 | 4K 屏 200% 缩放（物理 3840×2400，`GetDpiForSystem()=192`）右键任务栏图标：WinForms 菜单字体按 DPI 放大到 2 倍，但 `ItemW=288 / ItemH=34 / 分隔线 10 / 缓存占用行 24` 和渲染器里的图标列 `12/20/39`、文字右边距 `12/30`、勾选位 `28/16`、分隔线缩进 `13`、圆角 `11/10.5/7` 全部还是物理像素 → 文字被 EndEllipsis 截成「全屏截图（鼠标所…」「缓存占用：截图 3.2 MB …」，图标压在文字上、行高放不下放大的字；证据 `docs/evidence/tmp-menu4k.png`（修复前） | 已复现 |
+| 修复 | `TrayService` 用 `GetDpiForSystem()/96` 得到缩放系数，`Px(dip)` 换算：项宽 288→576、行高 34→68、分隔线 10→20、缓存占用行 24→48、显示器子菜单项 178×32→356×64、菜单最小宽 300/190 DIP；`TrayMenu` / `TrayMenuRenderer` 接收缩放系数，圆角（11 / 10.5 / 7）、内边距 6、图标列 12/20/39、文字边距 12/30、勾选位 28/16、分隔线缩进 13、描边宽度全部按系数缩放（属性改名 `DpiScale` 避免遮蔽 `Control.Scale(float)` 的 CS0108 警告） | 通过 |
+| 验证 | 重新部署后右键任务栏图标并截屏（`docs/evidence/tmp-menu4k-fixed.png`）：菜单宽 600 px、行高 68 px，所有文字完整显示（「全屏截图（鼠标所在屏幕）」「缓存占用：截图 3.2 MB · 录屏 12.0 MB」不再截断），左侧 Fluent 图标与文字列对齐不重叠，分隔线 / 悬停 / 危险项（红色 × 退出 CaptureSMX）样式正常；整屏截图 `docs/evidence/tmp-screen3.png` 同时确认两行悬浮栏仍正常 | 通过 |

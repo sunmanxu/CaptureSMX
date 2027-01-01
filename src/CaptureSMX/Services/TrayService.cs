@@ -40,17 +40,20 @@ namespace CaptureSMX.Services
 
     internal sealed class TrayMenu : ContextMenuStrip
     {
-        public TrayMenu(int minWidth = 216)
+        public float DpiScale { get; }
+
+        public TrayMenu(float scale = 1f, int minWidthDip = 216)
         {
+            DpiScale = scale > 0.1f ? scale : 1f;
             BackColor = TrayMenuColors.Bg;
             ForeColor = TrayMenuColors.Text;
             Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
             ShowImageMargin = false;
             ShowCheckMargin = false;
             DropShadowEnabled = true;
-            Renderer = new TrayMenuRenderer();
-            Padding = new Padding(6);
-            MinimumSize = new Size(minWidth, 0);
+            Renderer = new TrayMenuRenderer(DpiScale);
+            Padding = new Padding((int)Math.Round(6 * DpiScale));
+            MinimumSize = new Size((int)Math.Round(minWidthDip * DpiScale), 0);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -96,7 +99,7 @@ namespace CaptureSMX.Services
         void ApplyRoundedRegion()
         {
             if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
-            using var path = RoundedRect(new RectangleF(0, 0, Width, Height), 11);
+            using var path = RoundedRect(new RectangleF(0, 0, Width, Height), 11 * DpiScale);
             var r = new Region(path);
             var old = Region;
             Region = r;
@@ -119,12 +122,16 @@ namespace CaptureSMX.Services
     internal sealed class TrayMenuRenderer : ToolStripProfessionalRenderer
     {
         readonly Font _iconFont;
+        readonly float _s;
 
-        public TrayMenuRenderer() : base(new TrayMenuColorTable())
+        public TrayMenuRenderer(float scale = 1f) : base(new TrayMenuColorTable())
         {
+            _s = scale > 0.1f ? scale : 1f;
             RoundedEdges = false;
             _iconFont = new Font(ResolveIconFont(), 12f, FontStyle.Regular, GraphicsUnit.Point);
         }
+
+        int Px(float dip) => (int)Math.Round(dip * _s);
 
         static string ResolveIconFont()
         {
@@ -155,9 +162,9 @@ namespace CaptureSMX.Services
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var outer = new RectangleF(0.5f, 0.5f, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
-            using var path = TrayMenu.RoundedRect(outer, 10.5f);
+            using var path = TrayMenu.RoundedRect(outer, 10.5f * _s);
             using var border = new LinearGradientBrush(outer, Color.FromArgb(106, 112, 122), TrayMenuColors.BorderSoft, LinearGradientMode.Vertical);
-            using var pen = new Pen(border, 1);
+            using var pen = new Pen(border, Math.Max(1f, _s));
             g.DrawPath(pen, path);
         }
 
@@ -167,13 +174,13 @@ namespace CaptureSMX.Services
             string tag = e.Item.Tag as string;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var r = new RectangleF(3, 2, e.Item.Width - 6, e.Item.Height - 4);
-            using var path = TrayMenu.RoundedRect(r, 7);
+            var r = new RectangleF(Px(3), Px(2), e.Item.Width - Px(6), e.Item.Height - Px(4));
+            using var path = TrayMenu.RoundedRect(r, 7 * _s);
             Color top = tag == "danger" ? TrayMenuColors.HoverDangerTop : TrayMenuColors.HoverTop;
             Color bottom = tag == "danger" ? TrayMenuColors.HoverDangerBottom : TrayMenuColors.HoverBottom;
             using var fill = new LinearGradientBrush(r, top, bottom, LinearGradientMode.Vertical);
             g.FillPath(fill, path);
-            using var pen = new Pen(Color.FromArgb(24, 255, 255, 255), 1);
+            using var pen = new Pen(Color.FromArgb(24, 255, 255, 255), Math.Max(1f, _s));
             g.DrawPath(pen, path);
         }
 
@@ -198,18 +205,18 @@ namespace CaptureSMX.Services
                 iconColor = danger ? TrayMenuColors.IconDanger : TrayMenuColors.Icon;
             }
 
-            int textLeft = 13;
+            int textLeft = Px(13);
             if (e.Item is TrayMenuItem iconItem && !string.IsNullOrEmpty(iconItem.Glyph))
             {
-                var iconRect = new Rectangle(12, 0, 20, e.Item.Height);
+                var iconRect = new Rectangle(Px(12), 0, Px(20), e.Item.Height);
                 TextRenderer.DrawText(e.Graphics, iconItem.Glyph, _iconFont, iconRect, iconColor,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-                textLeft = 39;
+                textLeft = Px(39);
             }
 
             bool checkedItem = (e.Item as ToolStripMenuItem)?.Checked == true;
-            int right = checkedItem ? 30 : 12;
+            int right = checkedItem ? Px(30) : Px(12);
             var bounds = new Rectangle(textLeft, 0, Math.Max(0, e.Item.Width - textLeft - right), e.Item.Height);
             TextRenderer.DrawText(e.Graphics, e.Text, e.Item.Font, bounds, textColor,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
@@ -217,7 +224,7 @@ namespace CaptureSMX.Services
 
             if (checkedItem)
             {
-                var checkRect = new Rectangle(e.Item.Width - 28, 0, 16, e.Item.Height);
+                var checkRect = new Rectangle(e.Item.Width - Px(28), 0, Px(16), e.Item.Height);
                 TextRenderer.DrawText(e.Graphics, "\uE73E", _iconFont, checkRect, TrayMenuColors.Accent,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
@@ -227,8 +234,8 @@ namespace CaptureSMX.Services
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;
-            using var pen = new Pen(TrayMenuColors.Divider, 1);
-            e.Graphics.DrawLine(pen, 13, y, e.Item.Width - 13, y);
+            using var pen = new Pen(TrayMenuColors.Divider, Math.Max(1f, _s));
+            e.Graphics.DrawLine(pen, Px(13), y, e.Item.Width - Px(13), y);
         }
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
@@ -254,8 +261,10 @@ namespace CaptureSMX.Services
 
     public sealed class TrayService : IDisposable
     {
-        const int ItemW = 288;
-        const int ItemH = 34;
+        // 以下设计尺寸均为 DIP（100% 缩放下 1:1），实际像素按系统 DPI 缩放，避免 4K / 200% 时文字与行高错位
+        readonly int ItemW;
+        readonly int ItemH;
+        readonly float _dpiScale;
 
         readonly NotifyIcon _icon;
         readonly TrayMenu _menu;
@@ -283,9 +292,13 @@ namespace CaptureSMX.Services
             _getVideoDir = getVideoDir;
             _log = log;
 
+            _dpiScale = GetSystemDpiScale();
+            ItemW = Px(288);
+            ItemH = Px(34);
+
             _appIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application;
 
-            _menu = new TrayMenu(ItemW + 12);
+            _menu = new TrayMenu(_dpiScale, 300);
 
             ToolStripMenuItem AddItem(string text, string glyph, string cmd, string tag = null)
             {
@@ -307,7 +320,7 @@ namespace CaptureSMX.Services
 
             ToolStripSeparator AddSeparator()
             {
-                var sep = new ToolStripSeparator { AutoSize = false, Width = ItemW, Height = 10, Margin = new Padding(0) };
+                var sep = new ToolStripSeparator { AutoSize = false, Width = ItemW, Height = Px(10), Margin = new Padding(0) };
                 _menu.Items.Add(sep);
                 return sep;
             }
@@ -318,7 +331,7 @@ namespace CaptureSMX.Services
             AddItem("区域录屏", "\uEF04", "record");
             AddItem("全屏录屏（鼠标所在屏幕）", "\uEF07", "record-full");
             _monitorsItem = AddItem("指定显示器录屏", "\uEDD8", null);
-            _monitorsMenu = new TrayMenu(190);
+            _monitorsMenu = new TrayMenu(_dpiScale, 190);
             _monitorsItem.DropDown = _monitorsMenu;
             _stopItem = AddItem("停止录屏", "\uEE83", "stop");
             AddSeparator();
@@ -331,7 +344,7 @@ namespace CaptureSMX.Services
             {
                 AutoSize = false,
                 Width = ItemW,
-                Height = 24,
+                Height = Px(24),
                 Padding = new Padding(0),
                 Margin = new Padding(0),
                 Enabled = false,
@@ -381,6 +394,19 @@ namespace CaptureSMX.Services
             };
         }
 
+        int Px(int dip) => (int)Math.Round(dip * _dpiScale);
+
+        static float GetSystemDpiScale()
+        {
+            try
+            {
+                uint dpi = NativeMethods.GetDpiForSystem();
+                if (dpi >= 96) return dpi / 96f;
+            }
+            catch { }
+            return 1f;
+        }
+
         void RebuildMonitors()
         {
             _monitorsMenu.Items.Clear();
@@ -396,8 +422,8 @@ namespace CaptureSMX.Services
                 var it = new ToolStripMenuItem(m.DisplayLabel)
                 {
                     AutoSize = false,
-                    Width = 178,
-                    Height = 32,
+                    Width = Px(178),
+                    Height = Px(32),
                     Padding = new Padding(0),
                     Margin = new Padding(0),
                     TextAlign = ContentAlignment.MiddleLeft,
