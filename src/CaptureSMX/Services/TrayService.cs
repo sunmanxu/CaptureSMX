@@ -12,19 +12,24 @@ namespace CaptureSMX.Services
         readonly ToolStripMenuItem _stopItem;
         readonly ToolStripMenuItem _autoStartItem;
         readonly ToolStripMenuItem _monitorsItem;
+        readonly ToolStripMenuItem _usageItem;
         readonly Action<string> _command;
         readonly Func<bool> _isRecording;
         readonly Func<bool> _getAutoStart;
         readonly Func<IReadOnlyList<MonitorInfo>> _getMonitors;
+        readonly Func<string> _getScreenshotDir;
+        readonly Func<string> _getVideoDir;
         readonly Icon _appIcon;
         readonly Logger _log;
 
-        public TrayService(Action<string> command, Func<bool> isRecording, Func<bool> getAutoStart, Func<IReadOnlyList<MonitorInfo>> getMonitors, Logger log)
+        public TrayService(Action<string> command, Func<bool> isRecording, Func<bool> getAutoStart, Func<IReadOnlyList<MonitorInfo>> getMonitors, Func<string> getScreenshotDir, Func<string> getVideoDir, Logger log)
         {
             _command = command;
             _isRecording = isRecording;
             _getAutoStart = getAutoStart;
             _getMonitors = getMonitors;
+            _getScreenshotDir = getScreenshotDir;
+            _getVideoDir = getVideoDir;
             _log = log;
 
             _appIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application;
@@ -58,6 +63,12 @@ namespace CaptureSMX.Services
             _autoStartItem = MakeItem("开机自启", "toggle-autostart");
             _menu.Items.Add(_autoStartItem);
             _menu.Items.Add(new ToolStripSeparator());
+            _usageItem = MakeItem("缓存占用：截图 — · 录屏 —", null);
+            _usageItem.Enabled = false;
+            _usageItem.Font = new Font("Microsoft YaHei UI", 8F);
+            _menu.Items.Add(_usageItem);
+            _menu.Items.Add(MakeItem("清空截图与录屏", "clear-cache"));
+            _menu.Items.Add(new ToolStripSeparator());
             _menu.Items.Add(MakeItem("退出 CaptureSMX", "exit"));
 
             _menu.Opening += (s, e) =>
@@ -65,6 +76,7 @@ namespace CaptureSMX.Services
                 _stopItem.Enabled = _isRecording();
                 _autoStartItem.Checked = _getAutoStart();
                 RebuildMonitors();
+                UpdateUsage();
             };
 
             _icon = new NotifyIcon
@@ -142,6 +154,21 @@ namespace CaptureSMX.Services
             {
                 var item = MakeItem(m.DisplayLabel, "record-monitor:" + m.Index);
                 _monitorsItem.DropDownItems.Add(item);
+            }
+        }
+
+        void UpdateUsage()
+        {
+            try
+            {
+                long ss = StorageService.DirectorySize(_getScreenshotDir?.Invoke() ?? "");
+                long vd = StorageService.DirectorySize(_getVideoDir?.Invoke() ?? "");
+                _usageItem.Text = $"缓存占用：截图 {StorageService.FormatBytes(ss)} · 录屏 {StorageService.FormatBytes(vd)}";
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("统计缓存占用失败: " + ex.Message);
+                _usageItem.Text = "缓存占用：截图 — · 录屏 —";
             }
         }
 

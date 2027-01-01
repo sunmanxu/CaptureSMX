@@ -85,7 +85,7 @@ namespace CaptureSMX
                 }
                 StartupService.SetEnabled(_settings.Current.AutoStart, _log);
                 _recording = new RecordingManager(_log, Dispatcher, OnRecordingSaved, OnRecordingFailed);
-                _tray = new TrayService(OnTrayCommand, () => _recording.IsRecording, () => _settings.Current.AutoStart, MonitorService.Enumerate, _log);
+                _tray = new TrayService(OnTrayCommand, () => _recording.IsRecording, () => _settings.Current.AutoStart, MonitorService.Enumerate, () => _settings.Current.ScreenshotDir, () => _settings.Current.VideoDir, _log);
                 _single.CommandReceived += cmd => Dispatcher.BeginInvoke(new Action(async () => await HandleCommandLine(cmd)));
                 _single.StartServer();
                 _recentWindow.RefreshFromStore();
@@ -188,6 +188,10 @@ namespace CaptureSMX
                     case "--toggle-autostart":
                     case "toggle-autostart":
                         ToggleAutoStart();
+                        break;
+                    case "--clear-cache":
+                    case "clear-cache":
+                        await ClearStorageAsync();
                         break;
                     case "--exit":
                     case "exit":
@@ -712,6 +716,34 @@ namespace CaptureSMX
                 return;
             }
             _tray?.ShowTip(draft.AutoStart ? "已开启开机自启。" : "已关闭开机自启。");
+        }
+
+        async Task ClearStorageAsync()
+        {
+            if (_recording.IsRecording)
+            {
+                _tray?.ShowTip("正在录屏中，请先停止录屏再清空。", System.Windows.Forms.ToolTipIcon.Warning);
+                return;
+            }
+            string ssDir = _settings.Current.ScreenshotDir;
+            string vDir = _settings.Current.VideoDir;
+            try
+            {
+                var result = await Task.Run(() =>
+                {
+                    var ss = StorageService.ClearDirectory(ssDir);
+                    var vd = StorageService.ClearDirectory(vDir);
+                    return (Files: ss.Deleted + vd.Deleted, Bytes: ss.Bytes + vd.Bytes);
+                });
+                _recentStore?.RefreshExistence();
+                _tray?.ShowTip($"已清空截图与录屏：{result.Files} 个文件，释放 {StorageService.FormatBytes(result.Bytes)}。");
+                _log?.Info($"Storage cleared: files={result.Files} bytes={result.Bytes}");
+            }
+            catch (Exception ex)
+            {
+                _log?.Error("清空缓存失败", ex);
+                _tray?.ShowTip("清空缓存失败：" + ex.Message, System.Windows.Forms.ToolTipIcon.Error);
+            }
         }
 
         async Task InstallUpdateAndExitAsync()
