@@ -491,3 +491,13 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 | 打开所在文件夹 | 点击菜单「打开所在文件夹」：日志 `Recent item revealed in folder: C:\Users\SunmanXU\Pictures\CaptureSMX\Screenshots\Screenshot_20270101_230504_112.png`，资源管理器新窗口 `Screenshots - 文件资源管理器` 打开并选中该文件 | 通过 |
 | 右键录屏缩略图菜单 | 右键录屏缩略图：菜单项为 打开播放 / 打开所在文件夹 / 复制文件路径 / 删除到回收站；日志 `Recent thumb context menu opened: ...Recording_20270101_225458_128.mp4`；证据 `docs/evidence/tmp-thumbmenu2.png` | 通过 |
 | 菜单打开时点击外部不误关最近栏 | 菜单打开期间低层鼠标钩子跳过收起最近栏，仅由 WPF 菜单自身关闭；`Esc` 关闭菜单后最近栏仍保持展开（证据 `docs/evidence/tmp-dock-final.png`）；菜单关闭后点击外部仍照旧收起最近栏 | 通过 |
+
+---
+
+## 2.25 最近栏去掉左侧大按钮，改为右上角悬停显示的小红叉关闭
+
+| 测试项 | 过程与结果 | 结论 |
+| --- | --- | --- |
+| 去掉左侧大按钮 | `RecentScreenshotsWindow.xaml` 删除 `HeaderButton`（图库图标 + 数量徽标）与 `HeaderDivider`、不再使用的 `HeaderBtn`/`HeaderIcon` 样式和 `IconGallery` 几何、相关 `CountText`/`HeaderDivider` 代码；缩略图直接贴左排列，12 项时窗口 rect `L=966 T=1310 R=1594 B=1388 W=628`（`(2560-628)/2=966`，仍是满一屏居中基准）；证据 `docs/evidence/tmp-dock-idle.png` | 通过 |
+| 小红叉仅鼠标靠近时显示 | 新增 `CloseButton`（`DockCloseBtn` 样式：18×18 深色圆形 + 红色细线 ✕ `#F07178`，悬停变红底白 ✕），贴右上角，`DataTrigger` 绑定 `Window.IsMouseOver=False` 时 `Collapsed`。实测鼠标不在最近栏上时截屏看不到 ✕（`tmp-dock-idle.png`），鼠标移入后右上角出现红色 ✕（`tmp-x-a.png`），1.5 秒后仍在（`tmp-x-b.png`） | 通过 |
+| 点击小红叉收起 | 鼠标移到 ✕ 位置（1583,1322）点击：日志 `Recent screenshot dock hidden`，最近栏收起、无报错 | 通过 |

@@ -254,13 +254,11 @@ namespace CaptureSMX.UI
             _videoThumbQueue.Clear();
             ThumbsPanel.Children.Clear();
             _itemBorders.Clear();
-            CountText.Text = paths.Count.ToString();
             try { ThumbsScroll?.ScrollToHorizontalOffset(0); } catch { }
 
             if (paths.Count == 0)
             {
                 EmptyText.Visibility = Visibility.Visible;
-                HeaderDivider.Visibility = Visibility.Collapsed;
                 ThumbsScroll.Visibility = Visibility.Collapsed;
                 if (IsVisible) PlaceWindow();
                 return;
@@ -271,7 +269,6 @@ namespace CaptureSMX.UI
                 var item = BuildThumb(path);
                 if (item != null) ThumbsPanel.Children.Add(item);
             }
-            HeaderDivider.Visibility = Visibility.Visible;
             ThumbsScroll.Visibility = Visibility.Visible;
             if (_captureHidden || !IsVisible) return;
             PlaceWindow();
@@ -891,7 +888,7 @@ namespace CaptureSMX.UI
             EditRequested?.Invoke(path);
         }
 
-        void HeaderButton_Click(object sender, RoutedEventArgs e)
+        void CloseButton_Click(object sender, RoutedEventArgs e)
         {
             HideDock();
         }

@@ -9,7 +9,7 @@
         AutomationProperties.AutomationId="RecentScreenshotsWindow">
     <Window.Resources>
         <!-- Lucide Icons v1.98.0 (ISC / MIT for Feather-derived icons), see THIRD-PARTY-NOTICES.md -->
-        <PathGeometry x:Key="IconGallery" Figures="M18 22 H4 A2 2 0 0 1 2 20 V6 M22 13 L20.704 11.704 A2.41 2.41 0 0 0 17.296 11.704 L11 18 M14 8 A2 2 0 1 1 10 8 A2 2 0 1 1 14 8 M6 2 H20 A2 2 0 0 1 22 4 V16 A2 2 0 0 1 20 18 H6 A2 2 0 0 1 4 16 V4 A2 2 0 0 1 6 2 Z"/>
+        <PathGeometry x:Key="IconX" Figures="M18 6 L6 18 M6 6 L18 18"/>
         <PathGeometry x:Key="IconEdit" Figures="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M15 5 L19 9"/>
         <PathGeometry x:Key="IconTrash" Figures="M3 6 H21 M19 6 V20 A2 2 0 0 1 17 22 H7 A2 2 0 0 1 5 20 V6 M8 6 V4 A2 2 0 0 1 10 2 H14 A2 2 0 0 1 16 4 V6 M10 11 V17 M14 11 V17"/>
         <PathGeometry x:Key="IconPlay" Figures="M6 3 L20 12 L6 21 Z"/>
@@ -75,41 +75,35 @@
             </Setter>
         </Style>
 
-        <Style x:Key="HeaderBtn" TargetType="Button">
-            <Setter Property="Height" Value="34"/>
-            <Setter Property="Padding" Value="9,0"/>
-            <Setter Property="Foreground" Value="#C9D6E8"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Background" Value="Transparent"/>
+        <!-- 右上角关闭小叉：只在鼠标靠近（悬停到最近栏上）时才显示 -->
+        <Style x:Key="DockCloseBtn" TargetType="Button">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="bd" CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="bd" CornerRadius="9" Background="#E6161B24" BorderBrush="#5C2F33" BorderThickness="1">
+                            <Path x:Name="ic" Data="{StaticResource IconX}" Width="8" Height="8" Stretch="Uniform"
+                                  Stroke="#F07178" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="#223247"/>
-                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter TargetName="bd" Property="Background" Value="#D93A3F"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#E5484D"/>
+                                <Setter TargetName="ic" Property="Stroke" Value="#FFFFFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-        </Style>
-        <Style x:Key="HeaderIcon" TargetType="Path">
-            <Setter Property="Width" Value="16"/>
-            <Setter Property="Height" Value="16"/>
-            <Setter Property="Stretch" Value="Uniform"/>
-            <Setter Property="Fill" Value="{x:Null}"/>
-            <Setter Property="StrokeThickness" Value="1.7"/>
-            <Setter Property="StrokeStartLineCap" Value="Round"/>
-            <Setter Property="StrokeEndLineCap" Value="Round"/>
-            <Setter Property="StrokeLineJoin" Value="Round"/>
-            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="ThumbActionBtn" TargetType="Button">
             <Setter Property="Width" Value="19"/>
@@ -153,16 +147,6 @@
                 <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.5" Color="#000000"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" Margin="7,6" VerticalAlignment="Center">
-                <Button x:Name="HeaderButton" Style="{StaticResource HeaderBtn}" Click="HeaderButton_Click"
-                        ToolTip="收起（右键任务栏软件图标可再次展开）" AutomationProperties.Name="收起最近截图与录屏" AutomationProperties.AutomationId="RecentHeaderButton">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Path Style="{StaticResource HeaderIcon}" Data="{StaticResource IconGallery}"/>
-                        <Border Background="#1B2A3F" CornerRadius="9" Padding="7,2" Margin="6,4,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="CountText" Text="0" Foreground="#9FD0FF" FontSize="11" FontFamily="Consolas, Segoe UI" AutomationProperties.AutomationId="RecentCountText"/>
-                        </Border>
-                    </StackPanel>
-                </Button>
-                <Border x:Name="HeaderDivider" Width="1" Height="20" Background="#2B3E58" Margin="5,0,6,0" VerticalAlignment="Center"/>
                 <ScrollViewer x:Name="ThumbsScroll" MaxWidth="592" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                               VerticalAlignment="Center" Focusable="False" PanningMode="HorizontalOnly">
                     <StackPanel x:Name="ThumbsPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
@@ -170,6 +154,10 @@
                 <TextBlock x:Name="EmptyText" Text="暂无截图或录屏" Foreground="#7E8EA4" FontSize="11.5" VerticalAlignment="Center" Margin="2,0,6,0" Visibility="Collapsed"/>
             </StackPanel>
         </Border>
+
+        <Button x:Name="CloseButton" Style="{StaticResource DockCloseBtn}" Click="CloseButton_Click"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-8,-8,0"
+                ToolTip="收起（右键任务栏软件图标可再次展开）" AutomationProperties.Name="关闭最近截图栏" AutomationProperties.AutomationId="RecentCloseButton"/>
 
         <Popup x:Name="HoverPopup" Placement="Top" AllowsTransparency="True" StaysOpen="True" PopupAnimation="Fade" IsHitTestVisible="False">
             <Border Background="#F5141C28" BorderBrush="#3A4C66" BorderThickness="1" CornerRadius="10" Padding="6" Margin="8,8,8,4">
