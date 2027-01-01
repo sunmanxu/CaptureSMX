@@ -446,7 +446,7 @@ namespace CaptureSMX.UI
 
         void SetOpacity(double value)
         {
-            double op = Math.Clamp(Math.Round(value * 100.0) / 100.0, 0.25, 1.0);
+            double op = Math.Clamp(Math.Round(value * 100.0) / 100.0, 0.05, 1.0);
             Opacity = op;
             ShowStatus($"不透明度 {op * 100:F0}%");
             _log?.Info($"Pin opacity: {op * 100:F0}%");

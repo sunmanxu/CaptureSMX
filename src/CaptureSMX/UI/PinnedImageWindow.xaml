@@ -139,10 +139,12 @@
             <MenuItem x:Name="LockMenuItem" Style="{StaticResource PinMenuItem}" Header="锁定位置与尺寸" IsCheckable="True" Click="LockMenu_Click"/>
             <MenuItem Style="{StaticResource PinMenuItem}" Header="不透明度">
                 <MenuItem Style="{StaticResource PinMenuItem}" Header="100%" Tag="1.0" Click="OpacityPreset_Click"/>
-                <MenuItem Style="{StaticResource PinMenuItem}" Header="90%" Tag="0.9" Click="OpacityPreset_Click"/>
                 <MenuItem Style="{StaticResource PinMenuItem}" Header="80%" Tag="0.8" Click="OpacityPreset_Click"/>
-                <MenuItem Style="{StaticResource PinMenuItem}" Header="70%" Tag="0.7" Click="OpacityPreset_Click"/>
-                <MenuItem Style="{StaticResource PinMenuItem}" Header="50%" Tag="0.5" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="60%" Tag="0.6" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="40%" Tag="0.4" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="20%" Tag="0.2" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="10%" Tag="0.1" Click="OpacityPreset_Click"/>
+                <MenuItem Style="{StaticResource PinMenuItem}" Header="5%" Tag="0.05" Click="OpacityPreset_Click"/>
             </MenuItem>
             <MenuItem Style="{StaticResource PinMenuItem}" Header="缩放">
                 <MenuItem Style="{StaticResource PinMenuItem}" Header="50%" Tag="0.5" Click="ZoomPreset_Click"/>

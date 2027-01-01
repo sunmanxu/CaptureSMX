@@ -316,6 +316,19 @@ WFHZY08 本轮同步同源工程到 `E:\Projects\capture-smx`，本机 .NET SDK 
 
 > 本轮新增测试脚本：`tests/home-feature-toolbar-tray.ps1`（工具栏布局与红点像素采样、右键取消、置顶按钮、录屏模式工具栏）。本轮部署产物：`CaptureSMX.dll` 515,584 字节 / SHA-256 `D1D4B2F73B21D22DEBED3D409926F9E0D261ABBCDE235A94BC0BCBBAC4A193C5`，`CaptureSMX.exe` 362,496 字节 / SHA-256 `A89C75FEB30F7315DB792EC29B7AD3DBFACFC6769DB840469330BFE7963340CA`；版本保持 0.1.0，未打 tag / 未建 Release。
 
+### 2.19 贴图不透明度 5%–100% + 新 Logo 接入（2027-01-01）
+
+本轮变更：① 置顶贴图 `Ctrl+滚轮` 不透明度范围由 25%–100% 改为 **5%–100%**（仍为 5% 步进），右键菜单不透明度预设更新为 100% / 80% / 60% / 40% / 20% / 10% / 5%；② 重新设计 CaptureSMX 软件 Logo（旧标缩小后偏细偏窄、识别度低）：使用 Seedream 5.5 重新生成以 C 为主体、更粗更宽更饱满的粗体 C 标，黑底 + 奶白 + 亮蓝配色、透明圆角背景；已导出 `CaptureSMX/02-c-bold` 母版（1536×1536）、多尺寸 `logo-256/128/64/32.png` 与 `icon.ico`（16–256 共 10 档），旧版 `01-c-mark` 标记为 retired；更新 `manifest.json`、图库 `index.html`、`smx-logos/README.md`，并把 `capturesmx.png` / `capturesmx.ico` 同步到工程并重新构建部署。
+
+| 测试 | 实际结果 | 结论 |
+| --- | --- | --- |
+| 贴图不透明度下限 5% | 置顶 800×500 贴图后按住 `Ctrl` 滚轮向下 25 档：状态胶囊显示「不透明度 5%」，继续向下仍保持 5%；日志出现 `Pin opacity: 5%`（`opacity_min_log=True`） | 通过 |
+| 贴图不透明度上限 100% | 继续按住 `Ctrl` 滚轮向上 25 档：状态胶囊显示「不透明度 100%」，继续向上仍保持 100%；日志出现 `Pin opacity: 100%`（`opacity_max_log=True`）；`Esc` 关闭贴图正常 | 通过 |
+| 新 Logo 透明圆角与导出 | `master.png`、`logo-256.png`、工程 `Assets\capturesmx.png` 均为 RGBA，四角 alpha 均为 0；`icon.ico` 215,133 字节（16/20/24/32/40/48/64/96/128/256）；从部署 exe 提取关联图标成功（32×32） | 通过 |
+| 构建部署与新图标生效 | `build.ps1 -Deploy -StopRunning` 成功；部署产物 `CaptureSMX.dll` 525,312 字节 / SHA-256 `467AC6B6F7F053990EB6737549CA9810065D5FB84F94B36F455FE56E8151C7D4`，`CaptureSMX.exe` 368,128 字节 / SHA-256 `F1F240B0EFC281B116690C25829B0B71BC9116437FE424211BD1521883B1ED39`；版本保持 0.1.0，未打 tag / 未建 Release | 通过 |
+
+> 本轮新增测试脚本：`tests/home-feature-pin-opacity.ps1`。新 Logo 源文件归档在 `E:\Projects\smx-logos\CaptureSMX\02-c-bold\`（`master.png`、`icon.ico`、`logo-256/128/64/32.png`），旧版 `01-c-mark` 保留作历史档案。
+
 ## 3. 尚未解决的问题 / 限制
 
 1. **硬件编码取决于机器环境**：SMX-家用上 `HardwareAccelerationEnabled=true` 准备阶段返回 `0xC00D6D60`，CaptureSMX 自动回退到 Windows 自带软件 H.264 编码器并记录 HRESULT；公司机 WFHZY08 上同一版本二进制同样参数准备结果为 `hardware=True, fallback=False`，已实测硬件路径成功（含统一框选版 `800×450@30` 连续 6 秒与 `592×364@30` 1.4 秒均硬件编码完成）。若目标机硬件编码不可用，则只能走软件编码。
