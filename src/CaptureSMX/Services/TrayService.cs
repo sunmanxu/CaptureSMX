@@ -1,14 +1,274 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace CaptureSMX.Services
 {
+    internal static class TrayMenuColors
+    {
+        public static readonly Color Bg = Color.FromArgb(28, 32, 38);
+        public static readonly Color BgTop = Color.FromArgb(34, 38, 45);
+        public static readonly Color BgBottom = Color.FromArgb(24, 28, 34);
+        public static readonly Color Border = Color.FromArgb(96, 102, 110);
+        public static readonly Color BorderSoft = Color.FromArgb(50, 55, 63);
+        public static readonly Color Text = Color.FromArgb(240, 242, 246);
+        public static readonly Color Muted = Color.FromArgb(143, 149, 157);
+        public static readonly Color Divider = Color.FromArgb(62, 68, 78);
+        public static readonly Color HoverTop = Color.FromArgb(56, 63, 74);
+        public static readonly Color HoverBottom = Color.FromArgb(44, 50, 60);
+        public static readonly Color Hover = Color.FromArgb(50, 56, 66);
+        public static readonly Color HoverDangerTop = Color.FromArgb(108, 48, 54);
+        public static readonly Color HoverDangerBottom = Color.FromArgb(84, 38, 43);
+        public static readonly Color HoverDanger = Color.FromArgb(92, 42, 48);
+        public static readonly Color Icon = Color.FromArgb(224, 228, 234);
+        public static readonly Color IconDanger = Color.FromArgb(232, 120, 127);
+        public static readonly Color TextDanger = Color.FromArgb(242, 142, 148);
+        public static readonly Color Accent = Color.FromArgb(87, 169, 255);
+    }
+
+    internal sealed class TrayMenuItem : ToolStripMenuItem
+    {
+        public string Glyph { get; }
+
+        public TrayMenuItem(string text, string glyph) : base(text)
+        {
+            Glyph = glyph;
+        }
+    }
+
+    internal sealed class TrayMenu : ContextMenuStrip
+    {
+        static readonly IntPtr HwndTopmost = new(-1);
+        const uint SwpNoSize = 0x0001;
+        const uint SwpNoMove = 0x0002;
+        const uint SwpNoActivate = 0x0010;
+        const uint SwpShowWindow = 0x0040;
+        readonly bool _keepAbove;
+
+        [DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+        public TrayMenu(bool keepAbove = true, int minWidth = 216)
+        {
+            _keepAbove = keepAbove;
+            BackColor = TrayMenuColors.Bg;
+            ForeColor = TrayMenuColors.Text;
+            Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular, GraphicsUnit.Point);
+            ShowImageMargin = false;
+            ShowCheckMargin = false;
+            DropShadowEnabled = true;
+            Renderer = new TrayMenuRenderer();
+            Padding = new Padding(6);
+            MinimumSize = new Size(minWidth, 0);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyRoundedRegion();
+        }
+
+        protected override void OnOpened(EventArgs e)
+        {
+            base.OnOpened(e);
+            ApplyRoundedRegion();
+            if (_keepAbove) KeepAboveTaskbar();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            ApplyRoundedRegion();
+        }
+
+        void KeepAboveTaskbar()
+        {
+            try
+            {
+                var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+                int x = Left, y = Top;
+                if (y + Height > wa.Bottom) y = wa.Bottom - Height;
+                if (y < wa.Top) y = wa.Top;
+                if (x < wa.Left) x = wa.Left;
+                if (x + Width > wa.Right) x = wa.Right - Width;
+                if (x != Left || y != Top) Location = new Point(x, y);
+                SetWindowPos(Handle, HwndTopmost, 0, 0, 0, 0,
+                    SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
+                ApplyRoundedRegion();
+            }
+            catch { }
+        }
+
+        void ApplyRoundedRegion()
+        {
+            if (!IsHandleCreated || Width <= 0 || Height <= 0) return;
+            using var path = RoundedRect(new RectangleF(0, 0, Width, Height), 11);
+            var r = new Region(path);
+            var old = Region;
+            Region = r;
+            old?.Dispose();
+        }
+
+        internal static GraphicsPath RoundedRect(RectangleF r, float radius)
+        {
+            var p = new GraphicsPath();
+            float d = radius * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
+    internal sealed class TrayMenuRenderer : ToolStripProfessionalRenderer
+    {
+        readonly Font _iconFont;
+
+        public TrayMenuRenderer() : base(new TrayMenuColorTable())
+        {
+            RoundedEdges = false;
+            _iconFont = new Font(ResolveIconFont(), 12f, FontStyle.Regular, GraphicsUnit.Point);
+        }
+
+        static string ResolveIconFont()
+        {
+            string fallback = "Segoe MDL2 Assets";
+            try
+            {
+                var names = new List<string>();
+                foreach (var family in FontFamily.Families) names.Add(family.Name);
+                foreach (var candidate in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+                    if (names.Exists(n => string.Equals(n, candidate, StringComparison.OrdinalIgnoreCase)))
+                        return candidate;
+            }
+            catch { }
+            return fallback;
+        }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new RectangleF(0, 0, e.AffectedBounds.Width, e.AffectedBounds.Height);
+            using var bg = new LinearGradientBrush(rect, TrayMenuColors.BgTop, TrayMenuColors.BgBottom, LinearGradientMode.Vertical);
+            g.FillRectangle(bg, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var outer = new RectangleF(0.5f, 0.5f, e.AffectedBounds.Width - 1, e.AffectedBounds.Height - 1);
+            using var path = TrayMenu.RoundedRect(outer, 10.5f);
+            using var border = new LinearGradientBrush(outer, Color.FromArgb(106, 112, 122), TrayMenuColors.BorderSoft, LinearGradientMode.Vertical);
+            using var pen = new Pen(border, 1);
+            g.DrawPath(pen, path);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Enabled || !e.Item.Selected) return;
+            string tag = e.Item.Tag as string;
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new RectangleF(3, 2, e.Item.Width - 6, e.Item.Height - 4);
+            using var path = TrayMenu.RoundedRect(r, 7);
+            Color top = tag == "danger" ? TrayMenuColors.HoverDangerTop : TrayMenuColors.HoverTop;
+            Color bottom = tag == "danger" ? TrayMenuColors.HoverDangerBottom : TrayMenuColors.HoverBottom;
+            using var fill = new LinearGradientBrush(r, top, bottom, LinearGradientMode.Vertical);
+            g.FillPath(fill, path);
+            using var pen = new Pen(Color.FromArgb(24, 255, 255, 255), 1);
+            g.DrawPath(pen, path);
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            string tag = e.Item.Tag as string;
+            bool danger = tag == "danger";
+            Color textColor, iconColor;
+            if (!e.Item.Enabled)
+            {
+                textColor = TrayMenuColors.Muted;
+                iconColor = TrayMenuColors.Muted;
+            }
+            else if (e.Item.Selected)
+            {
+                textColor = Color.White;
+                iconColor = Color.White;
+            }
+            else
+            {
+                textColor = danger ? TrayMenuColors.TextDanger : TrayMenuColors.Text;
+                iconColor = danger ? TrayMenuColors.IconDanger : TrayMenuColors.Icon;
+            }
+
+            int textLeft = 13;
+            if (e.Item is TrayMenuItem iconItem && !string.IsNullOrEmpty(iconItem.Glyph))
+            {
+                var iconRect = new Rectangle(12, 0, 20, e.Item.Height);
+                TextRenderer.DrawText(e.Graphics, iconItem.Glyph, _iconFont, iconRect, iconColor,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                textLeft = 39;
+            }
+
+            bool checkedItem = (e.Item as ToolStripMenuItem)?.Checked == true;
+            int right = checkedItem ? 30 : 12;
+            var bounds = new Rectangle(textLeft, 0, Math.Max(0, e.Item.Width - textLeft - right), e.Item.Height);
+            TextRenderer.DrawText(e.Graphics, e.Text, e.Item.Font, bounds, textColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+
+            if (checkedItem)
+            {
+                var checkRect = new Rectangle(e.Item.Width - 28, 0, 16, e.Item.Height);
+                TextRenderer.DrawText(e.Graphics, "\uE73E", _iconFont, checkRect, TrayMenuColors.Accent,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            }
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using var pen = new Pen(TrayMenuColors.Divider, 1);
+            e.Graphics.DrawLine(pen, 13, y, e.Item.Width - 13, y);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            TextRenderer.DrawText(e.Graphics, "\uE76C", _iconFont, e.ArrowRectangle, TrayMenuColors.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
+    }
+
+    internal sealed class TrayMenuColorTable : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground => TrayMenuColors.Bg;
+        public override Color MenuBorder => TrayMenuColors.Border;
+        public override Color MenuItemBorder => TrayMenuColors.Hover;
+        public override Color MenuItemSelected => TrayMenuColors.Hover;
+        public override Color ImageMarginGradientBegin => TrayMenuColors.Bg;
+        public override Color ImageMarginGradientMiddle => TrayMenuColors.Bg;
+        public override Color ImageMarginGradientEnd => TrayMenuColors.Bg;
+        public override Color SeparatorDark => TrayMenuColors.Divider;
+        public override Color SeparatorLight => TrayMenuColors.Divider;
+    }
+
     public sealed class TrayService : IDisposable
     {
+        const int ItemW = 288;
+        const int ItemH = 34;
+
         readonly NotifyIcon _icon;
-        readonly ContextMenuStrip _menu;
+        readonly TrayMenu _menu;
+        readonly TrayMenu _monitorsMenu;
         readonly ToolStripMenuItem _stopItem;
         readonly ToolStripMenuItem _autoStartItem;
         readonly ToolStripMenuItem _monitorsItem;
@@ -33,43 +293,64 @@ namespace CaptureSMX.Services
             _log = log;
 
             _appIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? "") ?? SystemIcons.Application;
-            _menu = new ContextMenuStrip
-            {
-                Renderer = new DarkMenuRenderer(),
-                BackColor = Color.FromArgb(16, 23, 34),
-                ForeColor = Color.FromArgb(233, 238, 246),
-                Font = new Font("Microsoft YaHei UI", 9F),
-                ShowImageMargin = false,
-                ShowCheckMargin = true,
-                Padding = new Padding(3, 4, 3, 4)
-            };
-            _menu.DropShadowEnabled = true;
 
-            _menu.Items.Add(MakeItem("区域截图", "screenshot", "快捷键"));
-            _menu.Items.Add(MakeItem("全屏截图（鼠标所在屏幕）", "screenshot-full"));
-            _menu.Items.Add(new ToolStripSeparator());
-            _menu.Items.Add(MakeItem("区域录屏", "record", "快捷键"));
-            _menu.Items.Add(MakeItem("全屏录屏（鼠标所在屏幕）", "record-full"));
-            _monitorsItem = MakeItem("指定显示器录屏", null);
-            _monitorsItem.DropDown.Renderer = _menu.Renderer;
-            _monitorsItem.DropDown.BackColor = Color.FromArgb(16, 23, 34);
-            _menu.Items.Add(_monitorsItem);
-            _stopItem = MakeItem("停止录屏", "stop", "快捷键");
-            _menu.Items.Add(_stopItem);
-            _menu.Items.Add(new ToolStripSeparator());
-            _menu.Items.Add(MakeItem("最近截图", "show-recent"));
-            _menu.Items.Add(MakeItem("检查更新...", "update"));
-            _menu.Items.Add(MakeItem("设置...", "settings"));
-            _autoStartItem = MakeItem("开机自启", "toggle-autostart");
-            _menu.Items.Add(_autoStartItem);
-            _menu.Items.Add(new ToolStripSeparator());
-            _usageItem = MakeItem("缓存占用：截图 — · 录屏 —", null);
-            _usageItem.Enabled = false;
-            _usageItem.Font = new Font("Microsoft YaHei UI", 8F);
+            _menu = new TrayMenu(keepAbove: true, minWidth: ItemW + 12);
+
+            ToolStripMenuItem AddItem(string text, string glyph, string cmd, string tag = null)
+            {
+                var it = new TrayMenuItem(text, glyph)
+                {
+                    AutoSize = false,
+                    Width = ItemW,
+                    Height = ItemH,
+                    Padding = new Padding(0),
+                    Margin = new Padding(0),
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Tag = tag,
+                    ForeColor = TrayMenuColors.Text
+                };
+                if (cmd != null) it.Click += (s, e) => _command(cmd);
+                _menu.Items.Add(it);
+                return it;
+            }
+
+            ToolStripSeparator AddSeparator()
+            {
+                var sep = new ToolStripSeparator { AutoSize = false, Width = ItemW, Height = 10, Margin = new Padding(0) };
+                _menu.Items.Add(sep);
+                return sep;
+            }
+
+            AddItem("区域截图", "\uEB1D", "screenshot");
+            AddItem("全屏截图（鼠标所在屏幕）", "\uEBD2", "screenshot-full");
+            AddSeparator();
+            AddItem("区域录屏", "\uEF04", "record");
+            AddItem("全屏录屏（鼠标所在屏幕）", "\uEF07", "record-full");
+            _monitorsItem = AddItem("指定显示器录屏", "\uEDD8", null);
+            _monitorsMenu = new TrayMenu(keepAbove: false, minWidth: 190);
+            _monitorsItem.DropDown = _monitorsMenu;
+            _stopItem = AddItem("停止录屏", "\uEE83", "stop");
+            AddSeparator();
+            AddItem("最近截图", "\uEBDE", "show-recent");
+            AddItem("检查更新...", "\uE72C", "update");
+            AddItem("设置...", "\uE713", "settings");
+            _autoStartItem = AddItem("开机自启", "\uE7E8", "toggle-autostart");
+            AddSeparator();
+            _usageItem = new ToolStripMenuItem("缓存占用：截图 — · 录屏 —")
+            {
+                AutoSize = false,
+                Width = ItemW,
+                Height = 24,
+                Padding = new Padding(0),
+                Margin = new Padding(0),
+                Enabled = false,
+                Font = new Font("Microsoft YaHei UI", 8f),
+                ForeColor = TrayMenuColors.Muted
+            };
             _menu.Items.Add(_usageItem);
-            _menu.Items.Add(MakeItem("清空截图与录屏", "clear-cache"));
-            _menu.Items.Add(new ToolStripSeparator());
-            _menu.Items.Add(MakeItem("退出 CaptureSMX", "exit"));
+            AddItem("清空截图与录屏", "\uEB2E", "clear-cache");
+            AddSeparator();
+            AddItem("退出 CaptureSMX", "\uE711", "exit", "danger");
 
             _menu.Opening += (s, e) =>
             {
@@ -111,38 +392,14 @@ namespace CaptureSMX.Services
         {
             try
             {
-                var cursor = Cursor.Position;
-                _menu.Show(cursor);
-                // WinForms may open the strip at the cursor inside the taskbar; clamp it fully
-                // inside the screen working area so it always sits above the taskbar.
-                var wa = Screen.FromPoint(cursor).WorkingArea;
-                int x = Math.Min(_menu.Left, wa.Right - _menu.Width);
-                int y = Math.Min(_menu.Top, wa.Bottom - _menu.Height);
-                x = Math.Max(wa.Left, x);
-                y = Math.Max(wa.Top, y);
-                _menu.Location = new Point(x, y);
+                _menu.Show(Cursor.Position);
             }
             catch (Exception ex) { _log?.Error("显示托盘菜单失败", ex); }
         }
 
-        ToolStripMenuItem MakeItem(string text, string command, string shortcut = null)
-        {
-            var item = new ToolStripMenuItem(text)
-            {
-                ForeColor = Color.FromArgb(233, 238, 246),
-                Padding = new Padding(0, 4, 0, 4)
-            };
-            if (shortcut != null) item.ShortcutKeyDisplayString = shortcut;
-            if (command != null)
-            {
-                item.Click += (s, e) => _command(command);
-            }
-            return item;
-        }
-
         void RebuildMonitors()
         {
-            _monitorsItem.DropDownItems.Clear();
+            _monitorsMenu.Items.Clear();
             var monitors = _getMonitors?.Invoke();
             if (monitors == null || monitors.Count == 0)
             {
@@ -152,8 +409,18 @@ namespace CaptureSMX.Services
             _monitorsItem.Enabled = true;
             foreach (var m in monitors)
             {
-                var item = MakeItem(m.DisplayLabel, "record-monitor:" + m.Index);
-                _monitorsItem.DropDownItems.Add(item);
+                var it = new ToolStripMenuItem(m.DisplayLabel)
+                {
+                    AutoSize = false,
+                    Width = 178,
+                    Height = 32,
+                    Padding = new Padding(0),
+                    Margin = new Padding(0),
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    ForeColor = TrayMenuColors.Text
+                };
+                it.Click += (s, e) => _command("record-monitor:" + m.Index);
+                _monitorsMenu.Items.Add(it);
             }
         }
 
@@ -191,74 +458,5 @@ namespace CaptureSMX.Services
             try { _menu.Dispose(); } catch { }
             try { _appIcon?.Dispose(); } catch { }
         }
-    }
-
-    sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
-    {
-        public DarkMenuRenderer() : base(new DarkColorTable())
-        {
-            RoundedEdges = false;
-        }
-
-        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
-        {
-            using var b = new SolidBrush(Color.FromArgb(16, 23, 34));
-            e.Graphics.FillRectangle(b, e.AffectedBounds);
-        }
-
-        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
-        {
-            using var p = new Pen(Color.FromArgb(43, 62, 88));
-            var r = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
-            e.Graphics.DrawRectangle(p, r);
-        }
-
-        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
-        {
-            if (!e.Item.Enabled)
-            {
-                using var b = new SolidBrush(Color.FromArgb(16, 23, 34));
-                e.Graphics.FillRectangle(b, new Rectangle(0, 0, e.Item.Width, e.Item.Height));
-                return;
-            }
-            Color c = e.Item.Selected ? Color.FromArgb(45, 127, 224) : Color.FromArgb(16, 23, 34);
-            using var brush = new SolidBrush(c);
-            e.Graphics.FillRectangle(brush, new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2));
-        }
-
-        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
-        {
-            e.TextColor = !e.Item.Enabled ? Color.FromArgb(93, 107, 126) : Color.FromArgb(233, 238, 246);
-            base.OnRenderItemText(e);
-        }
-
-        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
-        {
-            using var p = new Pen(Color.FromArgb(34, 48, 68));
-            int y = e.Item.Height / 2;
-            e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y);
-        }
-
-        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
-        {
-            using var b = new SolidBrush(Color.FromArgb(87, 169, 255));
-            var r = e.ImageRectangle;
-            e.Graphics.FillRectangle(b, r.X + 4, r.Y + r.Height / 2 - 2, 8, 8);
-        }
-    }
-
-    sealed class DarkColorTable : ProfessionalColorTable
-    {
-        public override Color ToolStripDropDownBackground => Color.FromArgb(16, 23, 34);
-        public override Color MenuBorder => Color.FromArgb(43, 62, 88);
-        public override Color MenuItemBorder => Color.FromArgb(45, 127, 224);
-        public override Color MenuItemSelected => Color.FromArgb(45, 127, 224);
-        public override Color MenuItemSelectedGradientBegin => Color.FromArgb(45, 127, 224);
-        public override Color MenuItemSelectedGradientEnd => Color.FromArgb(45, 127, 224);
-        public override Color ImageMarginGradientBegin => Color.FromArgb(16, 23, 34);
-        public override Color ImageMarginGradientMiddle => Color.FromArgb(16, 23, 34);
-        public override Color ImageMarginGradientEnd => Color.FromArgb(16, 23, 34);
-        public override Color SeparatorDark => Color.FromArgb(34, 48, 68);
-        public override Color SeparatorLight => Color.FromArgb(34, 48, 68);
     }
 }
