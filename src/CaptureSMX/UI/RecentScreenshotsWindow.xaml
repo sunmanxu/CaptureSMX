@@ -86,9 +86,9 @@
         </Style>
     </Window.Resources>
     <Grid Margin="10">
-        <Border x:Name="Card" CornerRadius="14" Background="#F5141C28" BorderBrush="#33445D" BorderThickness="1">
+        <Border x:Name="Card" CornerRadius="16" Background="#F8162030" BorderBrush="#3A4E6B" BorderThickness="1">
             <Border.Effect>
-                <DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.45" Color="#000000"/>
+                <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.5" Color="#000000"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" Margin="7,6" VerticalAlignment="Center">
                 <Button x:Name="HeaderButton" Style="{StaticResource HeaderBtn}" Click="HeaderButton_Click"
@@ -96,8 +96,8 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Path Style="{StaticResource HeaderIcon}" Data="{StaticResource IconGallery}"/>
                         <TextBlock Text="最近截图" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0"/>
-                        <Border Background="#223247" CornerRadius="8" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="CountText" Text="0" Foreground="#8FC5FF" FontSize="11" FontFamily="Consolas, Segoe UI" AutomationProperties.AutomationId="RecentCountText"/>
+                        <Border Background="#1B2A3F" CornerRadius="9" Padding="7,2" Margin="6,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="CountText" Text="0" Foreground="#9FD0FF" FontSize="11" FontFamily="Consolas, Segoe UI" AutomationProperties.AutomationId="RecentCountText"/>
                         </Border>
                     </StackPanel>
                 </Button>

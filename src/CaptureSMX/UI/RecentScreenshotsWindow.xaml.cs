@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -17,6 +18,27 @@ namespace CaptureSMX.UI
 {
     public partial class RecentScreenshotsWindow : Window
     {
+        const int WH_MOUSE_LL = 14;
+        const int WM_LBUTTONDOWN = 0x0201;
+        const int WM_RBUTTONDOWN = 0x0204;
+        const int WM_MBUTTONDOWN = 0x0207;
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr GetModuleHandle(string lpModuleName);
+
         readonly RecentScreenshotStore _store;
         readonly Logger _log;
         bool _captureHidden;
@@ -26,6 +48,8 @@ namespace CaptureSMX.UI
         string _pressPath;
         Point _dragStart;
         readonly List<Border> _itemBorders = new();
+        IntPtr _clickAwayHook;
+        LowLevelMouseProc _clickAwayProc;
 
         public event Action<string> EditRequested;
 
@@ -37,7 +61,18 @@ namespace CaptureSMX.UI
             _store.Changed += OnStoreChanged;
             Loaded += (s, e) => { RefreshFromStore(); PlaceWindow(); };
             SizeChanged += (s, e) => { if (IsLoaded && IsVisible) PlaceWindow(); };
-            IsVisibleChanged += (s, e) => { if (!IsVisible) HoverPopup.IsOpen = false; };
+            IsVisibleChanged += (s, e) =>
+            {
+                if (!IsVisible)
+                {
+                    HoverPopup.IsOpen = false;
+                    RemoveClickAwayHook();
+                }
+                else
+                {
+                    InstallClickAwayHook();
+                }
+            };
             PreviewKeyDown += (s, e) =>
             {
                 if (e.Key == Key.Escape) { e.Handled = true; HideDock(); }
@@ -83,6 +118,61 @@ namespace CaptureSMX.UI
             HoverPopup.IsOpen = false;
             if (IsVisible) Hide();
             _log?.Info("Recent screenshot dock hidden");
+        }
+
+        // ---------------------------------------------------------------- click-away
+
+        void InstallClickAwayHook()
+        {
+            try
+            {
+                if (_clickAwayHook != IntPtr.Zero) return;
+                _clickAwayProc = OnLowLevelMouse;
+                _clickAwayHook = SetWindowsHookEx(WH_MOUSE_LL, _clickAwayProc, GetModuleHandle(null), 0);
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("安装点击外部关闭钩子失败: " + ex.Message);
+            }
+        }
+
+        void RemoveClickAwayHook()
+        {
+            if (_clickAwayHook == IntPtr.Zero) return;
+            try { UnhookWindowsHookEx(_clickAwayHook); } catch { }
+            _clickAwayHook = IntPtr.Zero;
+            _clickAwayProc = null;
+        }
+
+        IntPtr OnLowLevelMouse(int nCode, IntPtr wParam, IntPtr lParam)
+        {
+            if (nCode >= 0)
+            {
+                int msg = wParam.ToInt32();
+                if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN)
+                {
+                    try
+                    {
+                        NativeMethods.GetCursorPos(out var pt);
+                        if (IsVisible && !IsPointInside(pt.X, pt.Y))
+                        {
+                            Dispatcher.BeginInvoke(new Action(HideDock), DispatcherPriority.Background);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return CallNextHookEx(_clickAwayHook, nCode, wParam, lParam);
+        }
+
+        bool IsPointInside(int screenX, int screenY)
+        {
+            try
+            {
+                var p = PointFromScreen(new Point(screenX, screenY));
+                return p.X >= 0 && p.Y >= 0 && p.X < ActualWidth && p.Y < ActualHeight;
+            }
+            catch { return false; }
         }
 
         void OnStoreChanged()
@@ -158,13 +248,15 @@ namespace CaptureSMX.UI
             host.Children.Add(image);
             host.Children.Add(actions);
 
+            var defaultBorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x42, 0x5C));
+            var hoverBorderBrush = new SolidColorBrush(Color.FromRgb(0x57, 0xA9, 0xFF));
             var border = new Border
             {
                 Width = 68,
                 Height = 44,
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = new CornerRadius(10),
                 Background = new SolidColorBrush(Color.FromRgb(0x0B, 0x11, 0x1B)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x42, 0x5C)),
+                BorderBrush = defaultBorderBrush,
                 BorderThickness = new Thickness(1),
                 ClipToBounds = true,
                 Cursor = System.Windows.Input.Cursors.Hand,
@@ -177,11 +269,13 @@ namespace CaptureSMX.UI
 
             border.MouseEnter += (s, e) =>
             {
+                border.BorderBrush = hoverBorderBrush;
                 actions.Visibility = Visibility.Visible;
                 ShowHoverPreview(border, path);
             };
             border.MouseLeave += (s, e) =>
             {
+                border.BorderBrush = defaultBorderBrush;
                 actions.Visibility = Visibility.Collapsed;
                 if (!_dragging) HoverPopup.IsOpen = false;
             };
