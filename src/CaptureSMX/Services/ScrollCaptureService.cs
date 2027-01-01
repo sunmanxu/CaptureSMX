@@ -44,6 +44,7 @@ namespace CaptureSMX.Services
             {
                 try
                 {
+                    Thread.Sleep(320); // 等遮罩窗口彻底消失再抓首帧，避免首帧混入正在关闭的遮罩
                     var first = CaptureToBgra(region, log);
                     if (first == null) return;
                     acc = first.Item1; accH = first.Item2; accW = first.Item3;
@@ -59,7 +60,8 @@ namespace CaptureSMX.Services
                         if (stop) break;
                         var shot = CaptureToBgra(region, log);
                         if (shot == null) continue;
-                        int added = AppendShot(ref acc, ref accH, accW, shot.Item1, shot.Item2);
+                        string diag;
+                        int added = AppendShot(ref acc, ref accH, accW, shot.Item1, shot.Item2, out diag);
                         if (added > 0)
                         {
                             captured++;
@@ -71,7 +73,7 @@ namespace CaptureSMX.Services
                                 break;
                             }
                         }
-                        else log?.Info($"Scroll capture: frame had no confident match (acc={accW}x{accH})");
+                        else log?.Info($"Scroll capture: frame had no confident match (acc={accW}x{accH}) " + diag);
                     }
                 }
                 catch (Exception ex) { log?.Error("滚动长截图抓取失败", ex); finish.TrySetResult(false); }
@@ -123,8 +125,9 @@ namespace CaptureSMX.Services
         }
 
         /// <summary>把新一帧底部新增的行拼到累计图后面，返回新增行数（0 表示没找到可信偏移）。</summary>
-        static int AppendShot(ref byte[] acc, ref int accH, int w, byte[] shot, int shotH)
+        static int AppendShot(ref byte[] acc, ref int accH, int w, byte[] shot, int shotH, out string diag)
         {
+            diag = "";
             int T = Math.Min(28, Math.Min(accH, shotH) - 6);
             if (T < 8) return 0;
             int maxK = shotH - T;
@@ -151,6 +154,9 @@ namespace CaptureSMX.Services
                 }
                 if (score < bestScore) { bestScore = score; bestK = k; }
             }
+            double avg = bestK < 0 ? -1 : bestScore / (2.0 * sampleRows * sampleCols);
+            int foundD = bestK < 0 ? -1 : accH - T - bestK;
+            diag = $"avg={avg:F1} (limit 12) k={bestK} d={foundD} T={T}";
             if (bestK < 0 || bestScore > maxAccept) return 0;
             int d = accH - T - bestK; // 页面向上滚动的像素数
             if (d <= 0) return 0;
