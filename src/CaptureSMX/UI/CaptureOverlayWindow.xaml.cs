@@ -163,7 +163,15 @@ namespace CaptureSMX.UI
             Background = Brushes.Transparent;
             Root.Background = Brushes.Transparent;
             EditSource = source ?? throw new ArgumentNullException(nameof(source));
-            _frame = BuildEditFrame(source, out Rectangle imageRect, out double editScale);
+            // 先按编辑模式的最终可见状态测量工具栏（DIP），悬浮窗底部预留足够高度，避免高 DPI 下工具栏压住图片或被裁掉
+            RecordButton.Visibility = Visibility.Collapsed;
+            CancelButton.Content = "取消";
+            ScreenshotButton.Content = "保存";
+            ScreenshotButton.ToolTip = "保存编辑结果（Enter）";
+            Toolbar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double toolbarWDip = Toolbar.DesiredSize.Width;
+            double toolbarHDip = Toolbar.DesiredSize.Height;
+            _frame = BuildEditFrame(source, GetSystemDpiScale(), toolbarWDip, toolbarHDip, out Rectangle imageRect, out double editScale);
             _editScale = editScale > 0.01 ? editScale : 1.0;
             _mode = CaptureOverlayMode.Screenshot;
             _editMode = true;
@@ -187,12 +195,19 @@ namespace CaptureSMX.UI
             _tool = ToolKind.Select;
             SelectTool.IsChecked = true;
             ImportAnnotations(initialAnnotations, _selection.X, _selection.Y, _editScale);
-            RecordButton.Visibility = Visibility.Collapsed;
-            CancelButton.Content = "取消";
-            ScreenshotButton.Content = "保存";
-            ScreenshotButton.ToolTip = "保存编辑结果（Enter）";
             UpdateUndoButtons();
             _ready = true;
+        }
+
+        static double GetSystemDpiScale()
+        {
+            try
+            {
+                uint dpi = NativeMethods.GetDpiForSystem();
+                if (dpi >= 96) return dpi / 96.0;
+            }
+            catch { }
+            return 1.0;
         }
 
         void ImportAnnotations(IEnumerable<AnnotationSnapshot> snapshots, double offsetX, double offsetY, double scale = 1.0)
@@ -255,19 +270,28 @@ namespace CaptureSMX.UI
         /// <summary>
         /// Compact floating editor frame: a dark rounded-style window just large enough for the image
         /// plus the two-row annotation toolbar beneath it. The surrounding desktop stays visible.
+        /// All design sizes below are in DIPs and converted to physical pixels with the display scale,
+        /// so the DIP-laid-out toolbar still fits beneath the image on 4K / 200% scaled displays.
         /// </summary>
-        static CapturedBitmap BuildEditFrame(BitmapSource source, out Rectangle imageRect, out double scale)
+        static CapturedBitmap BuildEditFrame(BitmapSource source, double dpiScale, double toolbarWidthDip, double toolbarHeightDip, out Rectangle imageRect, out double scale)
         {
             var primary = MonitorService.Enumerate().FirstOrDefault(m => m.IsPrimary);
             var area = primary != null ? primary.WorkArea : MonitorService.GetVirtualScreenBounds();
-            const int topBar = 44;
-            const int padX = 14;
-            const int bottomArea = 104;
-            const int minWidth = 620;
+            double dpi = dpiScale > 0.1 ? dpiScale : 1.0;
+            const double topBarDip = 44;
+            const double padXDip = 14;
+            const double marginDip = 20;
+            const double minWidthDip = 620;
+            double bottomDip = Math.Max(104, toolbarHeightDip + 22);
+            int topBar = (int)Math.Round(topBarDip * dpi);
+            int padX = (int)Math.Round(padXDip * dpi);
+            int bottomArea = (int)Math.Round(bottomDip * dpi);
+            int margin = (int)Math.Round(marginDip * dpi);
+            int minWidth = (int)Math.Round(Math.Max(minWidthDip, toolbarWidthDip + 30) * dpi);
             int srcW = Math.Max(1, source.PixelWidth);
             int srcH = Math.Max(1, source.PixelHeight);
-            double availW = Math.Max(120, area.Width - 40 - padX * 2);
-            double availH = Math.Max(120, area.Height - 40 - topBar - bottomArea);
+            double availW = Math.Max(120, area.Width - margin * 2 - padX * 2);
+            double availH = Math.Max(120, area.Height - margin * 2 - topBar - bottomArea);
             scale = Math.Min(1.0, Math.Min(availW / srcW, availH / srcH));
             if (scale < 0.05) scale = 0.05;
             int dw = Math.Max(1, (int)Math.Round(srcW * scale));

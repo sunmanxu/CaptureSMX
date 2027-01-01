@@ -15,6 +15,7 @@
         <PathGeometry x:Key="IconLockOpen" Figures="M7 11V7a5 5 0 0 1 9.9-1 M 5,11 H 19 A 2,2 0 0 1 21,13 V 20 A 2,2 0 0 1 19,22 H 5 A 2,2 0 0 1 3,20 V 13 A 2,2 0 0 1 5,11 Z"/>
         <PathGeometry x:Key="IconX" Figures="M 18,6 L 6,18 M 6,6 L 18,18"/>
         <PathGeometry x:Key="IconEdit" Figures="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M15 5 L19 9"/>
+        <PathGeometry x:Key="IconBookmark" Figures="M19 21 l-7-4 -7 4 V5 a2 2 0 0 1 2-2 h10 a2 2 0 0 1 2 2 z"/>
 
         <Style x:Key="PinToolButton" TargetType="Button">
             <Setter Property="Width" Value="26"/>
@@ -137,6 +138,7 @@
             <MenuItem Style="{StaticResource PinMenuItem}" Header="编辑标注..." Click="Edit_Click"/>
             <MenuItem Style="{StaticResource PinMenuItem}" Header="复制图片" InputGestureText="Ctrl+C" Click="Copy_Click"/>
             <MenuItem Style="{StaticResource PinMenuItem}" Header="另存为 PNG..." InputGestureText="Ctrl+S" Click="SaveAs_Click"/>
+            <MenuItem Style="{StaticResource PinMenuItem}" Header="暂存（放到暂存栏）" Click="Stage_Click"/>
             <Separator Style="{StaticResource PinMenuSeparator}"/>
             <MenuItem x:Name="LockMenuItem" Style="{StaticResource PinMenuItem}" Header="锁定位置与尺寸" IsCheckable="True" Click="LockMenu_Click"/>
             <MenuItem Style="{StaticResource PinMenuItem}" Header="不透明度">
@@ -186,6 +188,10 @@
                         <Button x:Name="SavePinButton" Style="{StaticResource PinToolButton}" Click="SaveAs_Click"
                                 ToolTip="另存为 PNG（Ctrl+S）" AutomationProperties.Name="另存为" AutomationProperties.AutomationId="PinSaveButton">
                             <Path Style="{StaticResource PinToolIcon}" Data="{StaticResource IconSave}"/>
+                        </Button>
+                        <Button x:Name="StagePinButton" Style="{StaticResource PinToolButton}" Click="Stage_Click"
+                                ToolTip="暂存（放到暂存栏，长期保留）" AutomationProperties.Name="暂存" AutomationProperties.AutomationId="PinStageButton">
+                            <Path Style="{StaticResource PinToolIcon}" Data="{StaticResource IconBookmark}"/>
                         </Button>
                         <Button x:Name="LockPinButton" Style="{StaticResource PinToolButton}" Click="LockButton_Click"
                                 ToolTip="锁定位置与尺寸" AutomationProperties.Name="锁定位置与尺寸" AutomationProperties.AutomationId="PinLockButton">

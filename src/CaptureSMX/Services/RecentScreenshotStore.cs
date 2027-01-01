@@ -20,6 +20,7 @@ namespace CaptureSMX.Services
         readonly string _storePath;
         readonly Logger _log;
         readonly List<string> _paths = new();
+        readonly int _maxItems;
 
         public event Action Changed;
         public bool ExistedOnLoad { get; private set; }
@@ -32,10 +33,16 @@ namespace CaptureSMX.Services
         };
 
         public RecentScreenshotStore(string configDir, Logger log)
+            : this(configDir, log, "recent-screenshots.json", MaxItems)
+        {
+        }
+
+        public RecentScreenshotStore(string configDir, Logger log, string fileName, int maxItems)
         {
             _configDir = configDir;
-            _storePath = Path.Combine(configDir, "recent-screenshots.json");
+            _storePath = Path.Combine(configDir, string.IsNullOrWhiteSpace(fileName) ? "recent-screenshots.json" : fileName);
             _log = log;
+            _maxItems = maxItems > 0 ? maxItems : MaxItems;
             ExistedOnLoad = File.Exists(_storePath);
             Load();
         }
@@ -65,7 +72,7 @@ namespace CaptureSMX.Services
                 var newest = files
                     .Select(p => new FileInfo(p))
                     .OrderByDescending(f => f.LastWriteTimeUtc)
-                    .Take(MaxItems)
+                    .Take(_maxItems)
                     .Select(f => f.FullName)
                     .ToList();
                 lock (_lock)
@@ -139,7 +146,7 @@ namespace CaptureSMX.Services
             {
                 if (!File.Exists(_paths[i])) _paths.RemoveAt(i);
             }
-            if (_paths.Count > MaxItems) _paths.RemoveRange(MaxItems, _paths.Count - MaxItems);
+            if (_paths.Count > _maxItems) _paths.RemoveRange(_maxItems, _paths.Count - _maxItems);
         }
 
         void SaveLocked()
@@ -174,7 +181,7 @@ namespace CaptureSMX.Services
                 int idx = _paths.FindIndex(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
                 if (idx >= 0) _paths.RemoveAt(idx);
                 _paths.Insert(0, full);
-                if (_paths.Count > MaxItems) _paths.RemoveRange(MaxItems, _paths.Count - MaxItems);
+                if (_paths.Count > _maxItems) _paths.RemoveRange(_maxItems, _paths.Count - _maxItems);
                 SaveLocked();
                 changed = true;
             }

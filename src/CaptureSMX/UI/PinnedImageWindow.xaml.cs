@@ -55,6 +55,7 @@ namespace CaptureSMX.UI
         public BitmapSource CurrentBaseImage => _baseImage ?? _image;
         public List<AnnotationSnapshot> CurrentAnnotations => _annotations != null ? new List<AnnotationSnapshot>(_annotations) : new List<AnnotationSnapshot>();
         public event Action<PinnedImageWindow> EditRequested;
+        public event Action<PinnedImageWindow> StageRequested;
 
         public void HideForEdit()
         {
@@ -200,7 +201,7 @@ namespace CaptureSMX.UI
             catch { }
         }
 
-        void ShowStatus(string text, double ms = 1400)
+        public void ShowStatus(string text, double ms = 1400)
         {
             if (StatusText == null) return;
             StatusText.Text = text;
@@ -657,6 +658,12 @@ namespace CaptureSMX.UI
             HoverBar.Visibility = Visibility.Collapsed;
             _log?.Info("Pin edit requested");
             EditRequested?.Invoke(this);
+        }
+
+        void Stage_Click(object sender, RoutedEventArgs e)
+        {
+            _log?.Info("Pin stage requested");
+            StageRequested?.Invoke(this);
         }
 
         void LockButton_Click(object sender, RoutedEventArgs e)

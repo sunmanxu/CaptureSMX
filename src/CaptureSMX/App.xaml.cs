@@ -26,6 +26,7 @@ namespace CaptureSMX
         SettingsWindow _settingsWindow;
         CapturePreviewWindow _previewWindow;
         RecentScreenshotStore _recentStore;
+        RecentScreenshotStore _stagedStore;
         RecentScreenshotsWindow _recentWindow;
         ScreenshotEditStore _editStore;
         readonly List<PinnedImageWindow> _pinWindows = new();
@@ -73,8 +74,10 @@ namespace CaptureSMX
                 _screenshots = new ScreenshotService(_log);
                 _recentStore = new RecentScreenshotStore(configDir, _log);
                 if (!_recentStore.ExistedOnLoad) _recentStore.SeedFromDirectories(new[] { _settings.Current.ScreenshotDir, _settings.Current.VideoDir });
-                _recentWindow = new RecentScreenshotsWindow(_recentStore, _log);
+                _stagedStore = new RecentScreenshotStore(configDir, _log, "staged-items.json", 50);
+                _recentWindow = new RecentScreenshotsWindow(_recentStore, _stagedStore, _log);
                 _recentWindow.EditRequested += path => Dispatcher.BeginInvoke(new Action(() => EditScreenshotFile(path)));
+                _recentWindow.StageRequested += path => Dispatcher.BeginInvoke(new Action(() => StageExistingFile(path)));
                 _hotkeys = new HotkeyManager(_log);
                 _hotkeys.Pressed += OnHotkeyPressed;
                 var hotkeyErrors = _hotkeys.RegisterAll(_settings.Current);
@@ -314,6 +317,7 @@ namespace CaptureSMX
                 _pinWindows.Add(pin);
                 pin.Closed += (s, e) => _pinWindows.Remove(pin);
                 pin.EditRequested += p => Dispatcher.BeginInvoke(new Action(() => _ = EditPinnedImageAsync(p)));
+                pin.StageRequested += p => Dispatcher.BeginInvoke(new Action(() => StagePinnedImage(p)));
                 pin.Show();
                 try
                 {
@@ -544,6 +548,81 @@ namespace CaptureSMX
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                 encoder.Save(fs);
             File.Move(tmp, path, true);
+        }
+
+        // ------------------------------------------------------------ 暂存（第一行）
+
+        /// <summary>暂存文件独立目录：截图目录的同级 Staged 文件夹，清空截图与录屏（Screenshots/Recordings）时不会波及暂存。</summary>
+        string StagedDir
+        {
+            get
+            {
+                try
+                {
+                    string ss = _settings?.Current?.ScreenshotDir ?? "";
+                    string parent = Path.GetDirectoryName(ss.TrimEnd('\\', '/'));
+                    if (string.IsNullOrWhiteSpace(parent)) return Path.Combine(ss, "Staged");
+                    return Path.Combine(parent, "Staged");
+                }
+                catch { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "CaptureSMX", "Staged"); }
+            }
+        }
+
+        void StageExistingFile(string sourcePath)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+                {
+                    _recentStore?.RemoveEntry(sourcePath ?? "");
+                    return;
+                }
+                string stagedDir = StagedDir;
+                Directory.CreateDirectory(stagedDir);
+                string srcFull = Path.GetFullPath(sourcePath);
+                string stagedRoot = Path.GetFullPath(stagedDir).TrimEnd('\\') + "\\";
+                if (srcFull.StartsWith(stagedRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    _stagedStore?.Add(srcFull);
+                    _log?.Info("Staged item already in staged dir: " + srcFull);
+                    return;
+                }
+                string ext = Path.GetExtension(srcFull);
+                string name = Path.GetFileNameWithoutExtension(srcFull);
+                string dest = Path.Combine(stagedDir, name + ext);
+                if (File.Exists(dest))
+                    dest = Path.Combine(stagedDir, name + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ext);
+                File.Copy(srcFull, dest, true);
+                _stagedStore?.Add(dest);
+                _log?.Info($"Staged item added: {dest} (copied from {srcFull})");
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("暂存失败: " + ex.Message);
+            }
+        }
+
+        void StagePinnedImage(PinnedImageWindow pin)
+        {
+            if (pin == null) return;
+            try
+            {
+                var image = pin.CurrentImage;
+                if (image == null) return;
+                string stagedDir = StagedDir;
+                Directory.CreateDirectory(stagedDir);
+                string path = Path.Combine(stagedDir, "Staged_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".png");
+                WritePngFile(image, path);
+                try { _editStore?.Save(path, pin.CurrentBaseImage ?? image, pin.CurrentAnnotations); } catch { }
+                _stagedStore?.Add(path);
+                _log?.Info($"Pinned image staged: {path} ({image.PixelWidth}x{image.PixelHeight})");
+                pin.ShowStatus("已暂存 ✓");
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("暂存置顶图片失败: " + ex.Message);
+                try { pin.ShowStatus("暂存失败：" + ShortMessage(ex.Message)); } catch { }
+            }
         }
 
         void EditScreenshotFile(string path)

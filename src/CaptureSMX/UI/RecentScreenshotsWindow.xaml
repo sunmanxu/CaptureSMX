@@ -10,6 +10,8 @@
     <Window.Resources>
         <!-- Lucide Icons v1.98.0 (ISC / MIT for Feather-derived icons), see THIRD-PARTY-NOTICES.md -->
         <PathGeometry x:Key="IconX" Figures="M18 6 L6 18 M6 6 L18 18"/>
+        <PathGeometry x:Key="IconBookmark" Figures="M19 21 l-7-4 -7 4 V5 a2 2 0 0 1 2-2 h10 a2 2 0 0 1 2 2 z"/>
+        <PathGeometry x:Key="IconHistory" Figures="M3 12 a9 9 0 1 0 9-9 a9.75 9.75 0 0 0 -6.74 2.74 L3 8 M3 3 v5 h5 M12 7 v5 l4 2"/>
         <PathGeometry x:Key="IconEdit" Figures="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M15 5 L19 9"/>
         <PathGeometry x:Key="IconTrash" Figures="M3 6 H21 M19 6 V20 A2 2 0 0 1 17 22 H7 A2 2 0 0 1 5 20 V6 M8 6 V4 A2 2 0 0 1 10 2 H14 A2 2 0 0 1 16 4 V6 M10 11 V17 M14 11 V17"/>
         <PathGeometry x:Key="IconPlay" Figures="M6 3 L20 12 L6 21 Z"/>
@@ -140,18 +142,66 @@
             <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
             <Setter Property="IsHitTestVisible" Value="False"/>
         </Style>
+        <Style x:Key="RowIcon" TargetType="Path">
+            <Setter Property="Width" Value="13"/>
+            <Setter Property="Height" Value="13"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="Fill" Value="{x:Null}"/>
+            <Setter Property="StrokeThickness" Value="1.6"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="StrokeLineJoin" Value="Round"/>
+            <Setter Property="Stroke" Value="#8FA3BD"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+        </Style>
+        <Style x:Key="RowLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="#8FA3BD"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="5,0,0,0"/>
+        </Style>
+        <Style x:Key="RowDivider" TargetType="Border">
+            <Setter Property="Width" Value="1"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Background" Value="#2B3E58"/>
+            <Setter Property="Margin" Value="7,0,6,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
     </Window.Resources>
     <Grid Margin="10">
         <Border x:Name="Card" CornerRadius="16" Background="#F8162030" BorderBrush="#3A4E6B" BorderThickness="1">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="26" ShadowDepth="6" Opacity="0.5" Color="#000000"/>
             </Border.Effect>
-            <StackPanel Orientation="Horizontal" Margin="7,6" VerticalAlignment="Center">
-                <ScrollViewer x:Name="ThumbsScroll" MaxWidth="592" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
-                              VerticalAlignment="Center" Focusable="False" PanningMode="HorizontalOnly">
-                    <StackPanel x:Name="ThumbsPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
-                </ScrollViewer>
-                <TextBlock x:Name="EmptyText" Text="暂无截图或录屏" Foreground="#7E8EA4" FontSize="11.5" VerticalAlignment="Center" Margin="2,0,6,0" Visibility="Collapsed"/>
+            <StackPanel Margin="7,6" VerticalAlignment="Center">
+                <!-- 第一行：暂存（手动保存，长期保留，可滚轮翻动） -->
+                <StackPanel x:Name="StagedRow" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="暂存 · 手动保存的截图/录屏，长期保留">
+                        <Path Style="{StaticResource RowIcon}" Data="{StaticResource IconBookmark}"/>
+                        <TextBlock Text="暂存" Style="{StaticResource RowLabel}"/>
+                    </StackPanel>
+                    <Border Style="{StaticResource RowDivider}"/>
+                    <ScrollViewer x:Name="StagedScroll" MaxWidth="592" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                  VerticalAlignment="Center" Focusable="False" PanningMode="HorizontalOnly">
+                        <StackPanel x:Name="StagedPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
+                    </ScrollViewer>
+                    <TextBlock x:Name="StagedEmpty" Text="暂无暂存" ToolTip="置顶窗口或贴图右键点「暂存」，或在「最近」里右键缩略图点「暂存」" Foreground="#6F8097" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
+                </StackPanel>
+                <Border x:Name="RowSeparator" Height="1" Background="#2B3E58" Margin="2,5,2,5"/>
+                <!-- 第二行：最近（自动记录最近截的图与录屏） -->
+                <StackPanel x:Name="RecentRow" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="最近 · 自动记录最近 12 项截图/录屏">
+                        <Path Style="{StaticResource RowIcon}" Data="{StaticResource IconHistory}"/>
+                        <TextBlock Text="最近" Style="{StaticResource RowLabel}"/>
+                    </StackPanel>
+                    <Border Style="{StaticResource RowDivider}"/>
+                    <ScrollViewer x:Name="ThumbsScroll" MaxWidth="592" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
+                                  VerticalAlignment="Center" Focusable="False" PanningMode="HorizontalOnly">
+                        <StackPanel x:Name="ThumbsPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
+                    </ScrollViewer>
+                    <TextBlock x:Name="EmptyText" Text="暂无截图或录屏" Foreground="#7E8EA4" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
+                </StackPanel>
             </StackPanel>
         </Border>
 
