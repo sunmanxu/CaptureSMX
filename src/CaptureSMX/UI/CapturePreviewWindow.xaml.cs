@@ -79,6 +79,10 @@ namespace CaptureSMX.UI
             CloseButton.Click += (s, e) => Close();
 
             Opacity = 0;
+            DpiChanged += (s, e) =>
+            {
+                try { SchedulePreviewPlace(); } catch { }
+            };
             Loaded += (s, e) =>
             {
                 PlacePreview();
@@ -86,6 +90,20 @@ namespace CaptureSMX.UI
                 BeginAnimation(OpacityProperty, anim);
                 _log?.Info("Preview window shown: " + _path);
             };
+        }
+
+        void SchedulePreviewPlace()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    if (double.IsNaN(Width) || Width < 200) Width = 324;
+                    UpdateLayout();
+                    PlacePreview();
+                }
+                catch { }
+            }), DispatcherPriority.Loaded);
         }
 
         protected override void OnSourceInitialized(EventArgs e)

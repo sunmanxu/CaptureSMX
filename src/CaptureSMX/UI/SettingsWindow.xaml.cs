@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using CaptureSMX.Recording;
 using CaptureSMX.Services;
 using Microsoft.Win32;
@@ -95,14 +96,115 @@ namespace CaptureSMX.UI
             {
                 RefreshUpdateUi();
                 if (UpdateService.LastResult == null) BeginCheckUpdate();
+                EnsureUsableBounds();
+                ScheduleBoundsFix(260);
+                try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged; } catch { }
             };
+            DpiChanged += (s, e) => ScheduleBoundsFix(80);
             Closed += (s, e) =>
             {
                 StopMicTest();
+                try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
                 try { UpdateService.Checked -= OnUpdateChecked; } catch { }
                 try { UpdateService.StateChanged -= OnUpdateStateChanged; } catch { }
             };
             RefreshUpdateUi();
+        }
+
+        bool _boundsFixScheduled;
+
+        void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            if (Dispatcher.HasShutdownStarted) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                EnsureUsableBounds();
+                ScheduleBoundsFix(260);
+            }));
+        }
+
+        void ScheduleBoundsFix(int delayMs)
+        {
+            if (_boundsFixScheduled) return;
+            _boundsFixScheduled = true;
+            var timer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(Math.Max(40, delayMs))
+            };
+            timer.Tick += (s, e) =>
+            {
+                timer.Stop();
+                _boundsFixScheduled = false;
+                EnsureUsableBounds();
+            };
+            timer.Start();
+        }
+
+        /// <summary>
+        /// 4K 200% ↔ 2K 100% 等分辨率/DPI 切换后，WPF 透明窗口偶尔会被 WM_DPICHANGED
+        /// 压成很小一条或留在屏幕外；这里在切换完成后按当前主屏工作区把主窗口拉回可用尺寸。
+        /// </summary>
+        void EnsureUsableBounds()
+        {
+            try
+            {
+                if (!IsLoaded) return;
+                var monitors = MonitorService.Enumerate();
+                var primary = monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors.FirstOrDefault();
+                if (primary == null) return;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                double sx = dpi.DpiScaleX > 0.1 ? dpi.DpiScaleX : 1.0;
+                double sy = dpi.DpiScaleY > 0.1 ? dpi.DpiScaleY : 1.0;
+                double waLeft = primary.WorkArea.Left / sx;
+                double waTop = primary.WorkArea.Top / sy;
+                double waW = primary.WorkArea.Width / sx;
+                double waH = primary.WorkArea.Height / sy;
+                double maxW = Math.Max(300, waW - 16);
+                double maxH = Math.Max(240, waH - 16);
+                double preferredW = Math.Min(784, maxW);
+                double preferredH = Math.Min(860, maxH);
+                double minW = Math.Min(MinWidth > 0 ? MinWidth : 676, maxW);
+                double minH = Math.Min(MinHeight > 0 ? MinHeight : 580, maxH);
+                preferredW = Math.Max(minW, preferredW);
+                preferredH = Math.Max(minH, preferredH);
+
+                bool collapsedByDpiBug =
+                    ActualWidth < 360 || ActualHeight < 300 ||
+                    double.IsNaN(Width) || Width < 360 ||
+                    double.IsNaN(Height) || Height < 300;
+                if (collapsedByDpiBug)
+                {
+                    Width = preferredW;
+                    Height = preferredH;
+                }
+                else
+                {
+                    if (ActualWidth > maxW + 1 && WindowState == WindowState.Normal)
+                        Width = Math.Max(minW, maxW);
+                    if (ActualHeight > maxH + 1 && WindowState == WindowState.Normal)
+                        Height = Math.Max(minH, maxH);
+                }
+
+                UpdateLayout();
+                if (WindowState == WindowState.Normal)
+                {
+                    double w = ActualWidth > 0 ? Math.Min(ActualWidth, maxW) : Width;
+                    double h = ActualHeight > 0 ? Math.Min(ActualHeight, maxH) : Height;
+                    if (collapsedByDpiBug || double.IsNaN(Left) || double.IsNaN(Top))
+                    {
+                        Left = waLeft + Math.Max(0, (waW - w) / 2.0);
+                        Top = waTop + Math.Max(0, (waH - h) / 2.0);
+                    }
+                    else
+                    {
+                        double maxLeft = waLeft + Math.Max(0, waW - w);
+                        double maxTop = waTop + Math.Max(0, waH - h);
+                        Left = Math.Clamp(Left, waLeft, Math.Max(waLeft, maxLeft));
+                        Top = Math.Clamp(Top, waTop, Math.Max(waTop, maxTop));
+                    }
+                }
+            }
+            catch { }
         }
 
         void OnUpdateChecked(UpdateCheckResult r)

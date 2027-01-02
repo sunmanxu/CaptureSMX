@@ -84,6 +84,17 @@ namespace CaptureSMX.UI
             _stagedStore.Changed += OnStoreChanged;
             Loaded += (s, e) => { RefreshFromStore(); PlaceWindow(); };
             SizeChanged += (s, e) => { if (IsLoaded && IsVisible) PlaceWindow(); };
+            DpiChanged += (s, e) => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    InvalidateMeasure();
+                    UpdateLayout();
+                    PlaceWindow();
+                }
+                catch { }
+            }), DispatcherPriority.Loaded);
+            try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged; } catch { }
             IsVisibleChanged += (s, e) =>
             {
                 if (!IsVisible)
@@ -1009,8 +1020,24 @@ namespace CaptureSMX.UI
             HideDock();
         }
 
+        void OnDisplaySettingsChanged(object sender, EventArgs e)
+        {
+            if (Dispatcher.HasShutdownStarted) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    InvalidateMeasure();
+                    UpdateLayout();
+                    if (IsVisible) PlaceWindow();
+                }
+                catch { }
+            }), DispatcherPriority.Loaded);
+        }
+
         protected override void OnClosed(EventArgs e)
         {
+            try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; } catch { }
             CloseThumbContextMenu();
             _videoThumbQueue.Clear();
             CloseVideoThumbPlayer();

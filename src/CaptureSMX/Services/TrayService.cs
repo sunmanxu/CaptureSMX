@@ -40,7 +40,7 @@ namespace CaptureSMX.Services
 
     internal sealed class TrayMenu : ContextMenuStrip
     {
-        public float DpiScale { get; }
+        public float DpiScale { get; private set; }
 
         public TrayMenu(float scale = 1f, int minWidthDip = 216)
         {
@@ -51,9 +51,22 @@ namespace CaptureSMX.Services
             ShowImageMargin = false;
             ShowCheckMargin = false;
             DropShadowEnabled = true;
-            Renderer = new TrayMenuRenderer(DpiScale);
-            Padding = new Padding((int)Math.Round(6 * DpiScale));
-            MinimumSize = new Size((int)Math.Round(minWidthDip * DpiScale), 0);
+            ApplyScale(DpiScale, minWidthDip);
+        }
+
+        public void ApplyScale(float scale, int minWidthDip)
+        {
+            float s = scale > 0.1f ? scale : 1f;
+            DpiScale = s;
+            Renderer = new TrayMenuRenderer(s);
+            Padding = new Padding((int)Math.Round(6 * s));
+            MinimumSize = new Size((int)Math.Round(minWidthDip * s), 0);
+            if (IsHandleCreated)
+            {
+                PerformLayout();
+                ApplyRoundedRegion();
+                Invalidate();
+            }
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -261,10 +274,11 @@ namespace CaptureSMX.Services
 
     public sealed class TrayService : IDisposable
     {
-        // 以下设计尺寸均为 DIP（100% 缩放下 1:1），实际像素按系统 DPI 缩放，避免 4K / 200% 时文字与行高错位
-        readonly int ItemW;
-        readonly int ItemH;
-        readonly float _dpiScale;
+        // 以下设计尺寸均为 DIP（100% 缩放下 1:1），实际像素按当前系统 DPI 缩放，
+        // 每次打开菜单前都会重新读取 DPI，避免 4K 200% 与 2K 100% 之间切换后仍沿用旧比例。
+        int ItemW;
+        int ItemH;
+        float _dpiScale;
 
         readonly NotifyIcon _icon;
         readonly TrayMenu _menu;
@@ -361,6 +375,7 @@ namespace CaptureSMX.Services
 
             _menu.Opening += (s, e) =>
             {
+                RefreshDpiScale();
                 _stopItem.Enabled = _isRecording();
                 _autoStartItem.Checked = _getAutoStart();
                 RebuildMonitors();
@@ -398,6 +413,45 @@ namespace CaptureSMX.Services
         }
 
         int Px(int dip) => (int)Math.Round(dip * _dpiScale);
+
+        void RefreshDpiScale()
+        {
+            try
+            {
+                float scale = GetSystemDpiScale();
+                if (Math.Abs(scale - _dpiScale) < 0.001f) return;
+                _dpiScale = scale;
+                ItemW = Px(288);
+                ItemH = Px(34);
+                foreach (ToolStripItem item in _menu.Items)
+                {
+                    if (item == _usageItem)
+                    {
+                        item.Width = ItemW;
+                        item.Height = Px(24);
+                    }
+                    else if (item is ToolStripSeparator)
+                    {
+                        item.Width = ItemW;
+                        item.Height = Px(10);
+                    }
+                    else if (item is ToolStripMenuItem)
+                    {
+                        item.Width = ItemW;
+                        item.Height = ItemH;
+                    }
+                    item.Padding = new Padding(0);
+                    item.Margin = new Padding(0);
+                }
+                _menu.ApplyScale(_dpiScale, 300);
+                _monitorsMenu.ApplyScale(_dpiScale, 190);
+                _log?.Info($"Tray menu scale refreshed: {scale:0.##}x");
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("刷新托盘菜单 DPI 失败: " + ex.Message);
+            }
+        }
 
         static float GetSystemDpiScale()
         {
