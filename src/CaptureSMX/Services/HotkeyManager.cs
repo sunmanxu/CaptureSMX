@@ -93,8 +93,8 @@ namespace CaptureSMX.Services
         {
             UnregisterAll();
             var errors = new List<string>();
-            RegisterOne(IdScreenshot, "截图快捷键", settings.ScreenshotHotkey, true, errors);
-            RegisterOne(IdRecord, "录屏快捷键", settings.RecordHotkey, true, errors);
+            RegisterOne(IdScreenshot, "截图快捷键", settings.ScreenshotHotkey, false, errors);
+            RegisterOne(IdRecord, "录屏快捷键", settings.RecordHotkey, false, errors);
             RegisterOne(IdFullscreen, "全屏截图快捷键", settings.FullscreenHotkey, false, errors);
             RegisterOne(IdPauseRecord, "暂停/继续录屏快捷键", settings.PauseRecordHotkey, false, errors);
             RegisterOne(IdToggleRecent, "最近栏快捷键", settings.ToggleRecentHotkey, false, errors);

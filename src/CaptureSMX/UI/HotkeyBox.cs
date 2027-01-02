@@ -47,6 +47,8 @@ namespace CaptureSMX.UI
             LostKeyboardFocus += (s, e) => { if (_capturing) EndCapture(false); };
             PreviewKeyDown += OnKeyDown;
             MouseLeftButtonDown += (s, e) => { Focus(); e.Handled = true; };
+            MouseRightButtonDown += (s, e) => { ClearHotkey(); e.Handled = true; };
+            ToolTip = "点击后按下新组合键；想取消这个快捷键，按 Backspace / Delete，或直接右键清除";
         }
 
         void UpdateText()
@@ -77,6 +79,17 @@ namespace CaptureSMX.UI
             UpdateText();
         }
 
+        void ClearHotkey()
+        {
+            _capturing = false;
+            _hotkey = "";
+            _oldHotkey = "";
+            Background = _normalBg;
+            BorderBrush = _normalBorder;
+            UpdateText();
+            HotkeyChanged?.Invoke("");
+        }
+
         static bool IsModifierKey(Key key)
         {
             return key is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift
@@ -94,7 +107,12 @@ namespace CaptureSMX.UI
                 Keyboard.ClearFocus();
                 return;
             }
-            if (key == Key.Back || key == Key.Delete) return;
+            if (key == Key.Back || key == Key.Delete)
+            {
+                ClearHotkey();
+                Keyboard.ClearFocus();
+                return;
+            }
             if (IsModifierKey(key)) return;
             var mods = Keyboard.Modifiers;
             bool isFunction = key >= Key.F1 && key <= Key.F24;

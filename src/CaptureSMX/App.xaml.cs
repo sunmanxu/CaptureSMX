@@ -90,6 +90,7 @@ namespace CaptureSMX
                 try { _recentStore.SetMaxItems(Math.Clamp(_settings.Current.RecentMaxItems, 4, 100)); } catch { }
                 _recentWindow = new RecentScreenshotsWindow(_recentStore, _stagedStore, _log);
                 _recentWindow.EditRequested += path => Dispatcher.BeginInvoke(new Action(() => EditScreenshotFile(path)));
+                _recentWindow.PinRequested += path => Dispatcher.BeginInvoke(new Action(() => PinExistingFile(path)));
                 _recentWindow.StageRequested += path => Dispatcher.BeginInvoke(new Action(() => StageExistingFile(path)));
                 _recentWindow.UnstageRequested += path => Dispatcher.BeginInvoke(new Action(() => UnstageFile(path)));
                 _hotkeys = new HotkeyManager(_log);
@@ -370,6 +371,68 @@ namespace CaptureSMX
             // Deliberately no tray balloon / system sound after screenshots: the bottom-left preview
             // window already gives quiet visual feedback, and a right-bottom popup+sound is jarring.
             ShowScreenshotPreview(path, image, clip);
+        }
+
+        /// <summary>把最近/暂存行里的图片重新还原为置顶贴图窗口（浮在最上层，可再次编辑/暂存）。</summary>
+        void PinExistingFile(string path)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                {
+                    _recentStore?.RemoveEntry(path ?? "");
+                    _stagedStore?.RemoveEntry(path ?? "");
+                    return;
+                }
+                BitmapSource source;
+                try { source = LoadBitmapSource(path); }
+                catch (Exception ex)
+                {
+                    _log?.Warn("读取待置顶图片失败: " + ex.Message);
+                    return;
+                }
+                if (source == null) return;
+                BitmapSource baseImage = source;
+                var annotations = new List<AnnotationSnapshot>();
+                try
+                {
+                    if (_editStore != null && _editStore.TryLoad(path, out var sidecarBase, out var sidecarAnnotations))
+                    {
+                        if (sidecarBase != null) baseImage = sidecarBase;
+                        if (sidecarAnnotations != null) annotations = sidecarAnnotations;
+                    }
+                }
+                catch { }
+
+                double dpiScale = 1.0;
+                try
+                {
+                    var d = System.Windows.Media.VisualTreeHelper.GetDpi(_recentWindow);
+                    if (d.DpiScaleY > 0.1) dpiScale = d.DpiScaleY;
+                }
+                catch { }
+                if (dpiScale <= 0.1)
+                {
+                    try { uint dpi = NativeMethods.GetDpiForSystem(); if (dpi > 0) dpiScale = dpi / 96.0; } catch { }
+                }
+
+                Rectangle area;
+                try
+                {
+                    NativeMethods.GetCursorPos(out var pt);
+                    area = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(pt.X, pt.Y)).WorkingArea;
+                }
+                catch { area = MonitorService.GetVirtualScreenBounds(); }
+                int w = Math.Max(1, source.PixelWidth), h = Math.Max(1, source.PixelHeight);
+                int x = area.Left + Math.Max(0, (area.Width - w) / 2);
+                int y = area.Top + Math.Max(0, (area.Height - h) / 2);
+                ShowPinnedImage(source, baseImage, annotations, new Rectangle(x, y, w, h), dpiScale);
+                _log?.Info($"Existing file restored as pinned window: {path} ({w}x{h})");
+            }
+            catch (Exception ex)
+            {
+                _log?.Warn("还原置顶窗口失败: " + ex.Message);
+            }
         }
 
         void ShowPinnedImage(BitmapSource image, BitmapSource baseImage, List<AnnotationSnapshot> annotations, Rectangle region, double dpiScale)

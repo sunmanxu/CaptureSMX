@@ -102,12 +102,8 @@ namespace CaptureSMX
         public List<string> Validate()
         {
             var errors = new List<string>();
-            if (!Hotkey.TryParse(ScreenshotHotkey, out _, out _))
-                errors.Add("截图快捷键格式无效，请重新录制。");
-            if (!Hotkey.TryParse(RecordHotkey, out _, out _))
-                errors.Add("录屏快捷键格式无效，请重新录制。");
-            if (!string.IsNullOrWhiteSpace(ScreenshotHotkey) && string.Equals(ScreenshotHotkey, RecordHotkey, StringComparison.OrdinalIgnoreCase))
-                errors.Add("截图快捷键和录屏快捷键不能相同。");
+            // 截图 / 录屏快捷键也允许清空（置空 = 不注册该热键，仍可用托盘触发）
+
             if (string.IsNullOrWhiteSpace(ScreenshotDir))
                 errors.Add("截图保存目录不能为空。");
             if (string.IsNullOrWhiteSpace(VideoDir))

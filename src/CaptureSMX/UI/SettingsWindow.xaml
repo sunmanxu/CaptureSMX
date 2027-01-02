@@ -379,7 +379,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="区域截图" Style="{StaticResource RowLabel}"/>
                                     <local:HotkeyBox x:Name="ScreenshotHotkeyBox" Grid.Column="1" Margin="0,0,14,0" AutomationProperties.AutomationId="ScreenshotHotkeyBox"/>
-                                    <TextBlock Text="默认 Alt+Shift+S" Style="{StaticResource HintText}" Grid.Column="2"/>
+                                    <TextBlock Text="默认 Alt+Shift+S；清空表示不启用" Style="{StaticResource HintText}" Grid.Column="2"/>
                                 </Grid>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -389,7 +389,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="开始 / 停止录屏" Style="{StaticResource RowLabel}"/>
                                     <local:HotkeyBox x:Name="RecordHotkeyBox" Grid.Column="1" Margin="0,0,14,0" AutomationProperties.AutomationId="RecordHotkeyBox"/>
-                                    <TextBlock Text="默认 Alt+Shift+R" Style="{StaticResource HintText}" Grid.Column="2"/>
+                                    <TextBlock Text="默认 Alt+Shift+R；清空表示不启用" Style="{StaticResource HintText}" Grid.Column="2"/>
                                 </Grid>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>

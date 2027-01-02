@@ -67,6 +67,8 @@ namespace CaptureSMX.UI
         DispatcherTimer _videoThumbTimer;
 
         public event Action<string> EditRequested;
+        /// <summary>Raised when an image thumbnail should be restored as a topmost pinned window (handled by App).</summary>
+        public event Action<string> PinRequested;
         /// <summary>Raised when a recent-row item should be moved into the staged row (handled by App).</summary>
         public event Action<string> StageRequested;
         /// <summary>Raised when a staged item is taken out of staging and should go back to the recent row in time order (handled by App).</summary>
@@ -349,6 +351,11 @@ namespace CaptureSMX.UI
                 ? MakeActionButton("IconPlay", "打开播放", (s, e) => OpenFile(path))
                 : MakeActionButton("IconEdit", "二次编辑", (s, e) => RequestEdit(path));
             var deleteBtn = MakeActionButton("IconTrash", "删除（移到回收站）", (s, e) => DeleteItem(store, path));
+            if (!isVideo)
+            {
+                var pinBtn = MakeActionButton("IconPin", "置顶显示（还原为置顶贴图）", (s, e) => RequestPin(path));
+                actions.Children.Add(pinBtn);
+            }
             actions.Children.Add(editBtn);
             actions.Children.Add(deleteBtn);
 
@@ -413,7 +420,7 @@ namespace CaptureSMX.UI
                 Child = host,
                 ToolTip = isVideo
                     ? "拖拽复制 · Shift 拖拽移动 · 单击复制文件路径 · 双击播放 · 右键更多操作\n▶ 播放 · × 删除到回收站"
-                    : "拖拽复制 · Shift 拖拽移动 · 单击复制 · 双击打开 · 右键更多操作\n铅笔二次编辑 · × 删除到回收站"
+                    : "拖拽复制 · Shift 拖拽移动 · 单击复制 · 双击打开 · 右键更多操作\n图钉置顶 · 铅笔二次编辑 · × 删除到回收站"
             };
             System.Windows.Automation.AutomationProperties.SetAutomationId(border, (isStagedRow ? "Staged" : "Recent") + (isVideo ? "Video_" : "Thumb_") + System.IO.Path.GetFileNameWithoutExtension(path));
             System.Windows.Automation.AutomationProperties.SetName(border, (isStagedRow ? "暂存" : "最近") + (isVideo ? "录屏 " : "截图 ") + System.IO.Path.GetFileName(path));
@@ -535,7 +542,11 @@ namespace CaptureSMX.UI
             };
 
             menu.Items.Add(MakeMenuItem(isVideo ? "IconPlay" : "IconExternalLink", isVideo ? "打开播放" : "打开", () => OpenFile(path), filledIcon: isVideo));
-            if (!isVideo) menu.Items.Add(MakeMenuItem("IconEdit", "编辑标注", () => RequestEdit(path)));
+            if (!isVideo)
+            {
+                menu.Items.Add(MakeMenuItem("IconPin", "置顶显示", () => RequestPin(path)));
+                menu.Items.Add(MakeMenuItem("IconEdit", "编辑标注", () => RequestEdit(path)));
+            }
             menu.Items.Add(MakeMenuItem("IconFolderOpen", "打开所在文件夹", () => RevealInFolder(store, path)));
             menu.Items.Add(new Separator { Style = (Style)FindResource("SmxMenuSeparatorStyle") });
             if (!isVideo) menu.Items.Add(MakeMenuItem("IconCopy", "复制图片", () => CopyAgain(store, path)));
@@ -984,6 +995,13 @@ namespace CaptureSMX.UI
             HoverPopup.IsOpen = false;
             if (!File.Exists(path)) { _store.RemoveEntry(path); _stagedStore.RemoveEntry(path); return; }
             EditRequested?.Invoke(path);
+        }
+
+        void RequestPin(string path)
+        {
+            HoverPopup.IsOpen = false;
+            if (!File.Exists(path)) { _store.RemoveEntry(path); _stagedStore.RemoveEntry(path); return; }
+            PinRequested?.Invoke(path);
         }
 
         void CloseButton_Click(object sender, RoutedEventArgs e)
